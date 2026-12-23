@@ -1,0 +1,146 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Sleipnr - one project's server in its own network, with no inbound traffic.
+
+# One stack per project. Stacks share nothing: no peering, no shared subnet, no AWS role.
+# Put no secret in this file or in a parameter. Anyone who can read the stack can read both.
+
+Parameters:
+  Name:
+    Type: String
+    Description: Device name on the tailnet. It can appear in public certificate logs, so don't use the project's name.
+    AllowedPattern: "^[a-z][a-z0-9-]{0,30}$"
+  ImageId:
+    # A fixed ID on purpose. A "latest image" lookup would replace the server, and wipe its disk,
+    # on the first stack update after Ubuntu publishes a new image.
+    Type: AWS::EC2::Image::Id
+    Description: Ubuntu 24.04 ARM64 image. Set it once, when the stack is created.
+  InstanceType:
+    Type: String
+    Default: t4g.large
+    AllowedPattern: "^t4g\\..+$"
+    ConstraintDescription: must be a t4g (ARM) type
+  DiskGiB:
+    Type: Number
+    Default: 80
+    MinValue: 20
+
+Resources:
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.20.0.0/16
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+
+  Subnet:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.20.1.0/24
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+
+  InternetGateway:
+    Type: AWS::EC2::InternetGateway
+    Properties:
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+
+  GatewayAttachment:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties:
+      VpcId: !Ref Vpc
+      InternetGatewayId: !Ref InternetGateway
+
+  RouteTable:
+    Type: AWS::EC2::RouteTable
+    Properties:
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+
+  OutboundRoute:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties:
+      RouteTableId: !Ref RouteTable
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId: !Ref InternetGateway
+
+  SubnetRouteTable:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Subnet
+      RouteTableId: !Ref RouteTable
+
+  # No ingress rule: nothing can connect in. AWS adds an allow-all egress rule by default.
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: No inbound traffic
+      VpcId: !Ref Vpc
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+
+  # No IamInstanceProfile and no KeyName: the server holds no AWS credentials and has no SSH key.
+  Server:
+    Type: AWS::EC2::Instance
+    DependsOn: [OutboundRoute, SubnetRouteTable]
+    Properties:
+      ImageId: !Ref ImageId
+      InstanceType: !Ref InstanceType
+      # "standard" slows down after long heavy use instead of adding a charge.
+      CreditSpecification: { CPUCredits: standard }
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required
+        HttpPutResponseHopLimit: 1
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          SubnetId: !Ref Subnet
+          GroupSet: [!Ref Firewall]
+          # For outgoing traffic only.
+          AssociatePublicIpAddress: true
+      BlockDeviceMappings:
+        - DeviceName: /dev/sda1
+          Ebs:
+            VolumeSize: !Ref DiskGiB
+            VolumeType: gp3
+            Encrypted: true
+            DeleteOnTermination: true
+      PropagateTagsToVolumeOnCreation: true
+      Tags:
+        - { Key: Name, Value: !Ref Name }
+      # Runs once, at first boot. The last command prints a one-time Tailscale sign-in link
+      # to the console, which only someone with access to this AWS account can read.
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -euo pipefail
+          export DEBIAN_FRONTEND=noninteractive
+
+          curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
+            -o /usr/share/keyrings/tailscale-archive-keyring.gpg
+          curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
+            -o /etc/apt/sources.list.d/tailscale.list
+          apt-get update
+          apt-get install -y tailscale git
+
+          # Ordinary SSH is not used. Tailscale SSH replaces it.
+          systemctl disable --now ssh.socket ssh.service || true
+
+          # The agent's account: no password, no sudo. Its services keep running after logout.
+          useradd --create-home --shell /bin/bash agent
+          chmod 700 /home/agent /home/ubuntu
+          loginctl enable-linger agent
+
+          tailscale up --ssh --hostname=${Name} --advertise-tags=tag:server > /dev/console 2>&1
+
+Outputs:
+  InstanceId:
+    Value: !Ref Server
+  PublicIp:
+    Description: For the "is it closed?" tests only. Nothing listens on it.
+    Value: !GetAtt Server.PublicIp
+  FirewallId:
+    Value: !Ref Firewall

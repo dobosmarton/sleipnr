@@ -1,0 +1,15 @@
+# This repository is public. Real values stay in private/, which is never committed:
+# project and client names, device addresses, tailnet names, AWS IDs, test results.
+/private/
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.env
+*.pem
+*.key
+
+# Local settings
+.claude/settings.local.json
+.DS_Store
