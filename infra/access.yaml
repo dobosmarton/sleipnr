@@ -1,0 +1,175 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Sleipnr - the two AWS roles that create and run the servers. Deploy once per AWS account.
+
+# The servers themselves get no role: nothing in server.yaml may hold AWS credentials.
+# Name this stack access-sleipnr. The deploy role may change stacks called sleipnr-*, so not this one.
+
+Parameters:
+  SignInRole:
+    Type: String
+    Default: AccountFullAccessRole
+    Description: The role you get when you sign in with "aws login". Only it may use the deploy role.
+
+Resources:
+  # Used from the Mac. It can look at EC2, start and stop Sleipnr servers, and hand a template to
+  # CloudFormation. It cannot build anything itself, or change roles.
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: sleipnr-deploy
+      Description: Creates, updates, starts and stops Sleipnr servers
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root" }
+            Action: sts:AssumeRole
+            Condition:
+              ArnLike:
+                aws:PrincipalArn:
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/${SignInRole}"
+                  - !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:role/*/${SignInRole}"
+      Policies:
+        - PolicyName: servers
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Look
+                Effect: Allow
+                Action:
+                  - ec2:Describe*
+                  - ec2:GetConsoleOutput
+                  - cloudformation:DescribeStacks
+                  - cloudformation:ListStacks
+                  - cloudformation:ValidateTemplate
+                  - cloudformation:GetTemplateSummary
+                Resource: "*"
+                Condition: { StringEquals: { aws:RequestedRegion: !Ref AWS::Region } }
+              - Sid: UbuntuImage
+                Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}::parameter/aws/service/canonical/*"
+              - Sid: PlanStacks
+                Effect: Allow
+                Action: cloudformation:CreateChangeSet
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/sleipnr-*"
+                Condition: { StringEquals: { cloudformation:RoleArn: !GetAtt BuildRole.Arn } }
+              - Sid: RunStacks
+                Effect: Allow
+                Action:
+                  - cloudformation:DescribeChangeSet
+                  - cloudformation:ExecuteChangeSet
+                  - cloudformation:DeleteChangeSet
+                  - cloudformation:ListChangeSets
+                  - cloudformation:DescribeStackEvents
+                  - cloudformation:DescribeStackResource
+                  - cloudformation:DescribeStackResources
+                  - cloudformation:ListStackResources
+                  - cloudformation:GetTemplate
+                  - cloudformation:GetStackPolicy
+                  - cloudformation:SetStackPolicy
+                  - cloudformation:ContinueUpdateRollback
+                  - cloudformation:CancelUpdateStack
+                  - cloudformation:DeleteStack
+                  - cloudformation:TagResource
+                  - cloudformation:UntagResource
+                Resource: !Sub "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/sleipnr-*"
+              - Sid: HandOverToCloudFormation
+                Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt BuildRole.Arn
+                Condition: { StringEquals: { iam:PassedToService: cloudformation.amazonaws.com } }
+              - Sid: PauseAndStart
+                Effect: Allow
+                Action: [ec2:StartInstances, ec2:StopInstances]
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"
+                # Every Sleipnr stack is created with the tag "sleipnr", which its server inherits.
+                Condition: { "Null": { aws:ResourceTag/sleipnr: "false" } }
+
+  # Used only by CloudFormation. No IAM action, so it can't give a server AWS credentials.
+  # No ingress action, so it can't open the firewall.
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: sleipnr-build
+      Description: Lets CloudFormation build and remove the network and server in server.yaml
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudformation.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition: { StringEquals: { aws:SourceAccount: !Ref AWS::AccountId } }
+      Policies:
+        - PolicyName: network-and-server
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Look
+                Effect: Allow
+                Action: ec2:Describe*
+                Resource: "*"
+                Condition: { StringEquals: { aws:RequestedRegion: !Ref AWS::Region } }
+              - Sid: Network
+                Effect: Allow
+                Action:
+                  - ec2:CreateVpc
+                  - ec2:DeleteVpc
+                  - ec2:ModifyVpcAttribute
+                  - ec2:CreateSubnet
+                  - ec2:DeleteSubnet
+                  - ec2:ModifySubnetAttribute
+                  - ec2:CreateInternetGateway
+                  - ec2:DeleteInternetGateway
+                  - ec2:AttachInternetGateway
+                  - ec2:DetachInternetGateway
+                  - ec2:CreateRouteTable
+                  - ec2:DeleteRouteTable
+                  - ec2:AssociateRouteTable
+                  - ec2:DisassociateRouteTable
+                  - ec2:ReplaceRouteTableAssociation
+                  - ec2:CreateRoute
+                  - ec2:ReplaceRoute
+                  - ec2:DeleteRoute
+                  - ec2:CreateSecurityGroup
+                  - ec2:DeleteSecurityGroup
+                  - ec2:AuthorizeSecurityGroupEgress
+                  - ec2:RevokeSecurityGroupEgress
+                Resource: "*"
+                Condition: { StringEquals: { aws:RequestedRegion: !Ref AWS::Region } }
+              - Sid: ServerParts
+                Effect: Allow
+                Action: ec2:RunInstances
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}::image/*"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:network-interface/*"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:security-group/*"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:subnet/*"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*"
+              - Sid: ServerSizes
+                Effect: Allow
+                Action: ec2:RunInstances
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"
+                # Guards against an expensive mistake. t4g.xlarge costs twice as much as t4g.large.
+                Condition:
+                  StringEquals: { ec2:InstanceType: [t4g.small, t4g.medium, t4g.large, t4g.xlarge] }
+              - Sid: Server
+                Effect: Allow
+                Action:
+                  - ec2:TerminateInstances
+                  - ec2:StartInstances
+                  - ec2:StopInstances
+                  - ec2:ModifyInstanceAttribute
+                  - ec2:ModifyInstanceCreditSpecification
+                  - ec2:ModifyInstanceMetadataOptions
+                  - ec2:ModifyVolume
+                  - ec2:CreateTags
+                  - ec2:DeleteTags
+                Resource: "*"
+                Condition: { StringEquals: { aws:RequestedRegion: !Ref AWS::Region } }
+
+Outputs:
+  DeployRoleArn:
+    Value: !GetAtt DeployRole.Arn
+  BuildRoleArn:
+    Value: !GetAtt BuildRole.Arn
