@@ -1,0 +1,30 @@
+# Sleipnr
+
+This repository is public. Never put project names, client names, addresses, account numbers or keys in files, commits, branches, pull requests or issues. Real values go in `private/`, which git ignores.
+
+## AWS
+
+The AWS account uses the new AWS experience. These rules are shortened from AWS's [starter rules](https://github.com/aws/agent-toolkit-for-aws/blob/main/rules/aws-starter-rules.md). The Agent Toolkit itself is deliberately not installed, because it would give every coding agent on the machine access to AWS.
+
+- An AWS "project" contains one AWS account. People are "team members" invited by email, not IAM users. Do not create IAM users or assign roles to people.
+- Billing, spend limits, team members and the selected Region are in [AWS Settings](https://settings.aws.com/). Budgets are in the Billing and Cost Management console.
+- Create every regional resource in the selected Region, `eu-north-1`. Exceptions: CloudFront is global, and AWS WAF and CloudWatch Logs may use `us-east-1` when a global resource needs them.
+- Do not use CloudFormation StackSets, Lambda@Edge, cross-Region replication, multi-Region KMS keys or Route 53 cross-Region routing.
+- Not every AWS service is available. If one fails, run `aws freetier get-account-plan-state`, then check the [supported services](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html) for that plan.
+- If something that worked suddenly returns "Access Denied", ask whether a spend limit has paused the project or is about to. AWS blocks starting servers about 7 days before the limit would be reached.
+- Use the limited `sleipnr-deploy` profile for server work, not the full sign-in. It and `sleipnr-build` come from `infra/access.yaml`; do not widen either role without asking.
+- Ask before creating anything that costs money, and after a failed attempt ask whether to keep or remove what was created.
+
+## Tailscale
+
+Access rules and device approval live in `infra/tailnet.py`, with real addresses in `private/tailnet.json`. Do not edit them in the admin console. Run `plan` freely, but ask before `apply`. Never read, print or copy the key from the Keychain, and never loosen a rule or a test to make something work.
+
+## Python
+
+Scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run pytest
+```
+
+Tests never reach Tailscale, AWS or the Keychain.

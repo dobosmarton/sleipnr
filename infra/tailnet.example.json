@@ -1,0 +1,7 @@
+{
+  "keychain": "sleipnr-tailscale",
+  "login": "you@example.com",
+  "mac": "100.64.0.1",
+  "phone": "100.64.0.2",
+  "projects": { "p1": "", "p2": "" }
+}

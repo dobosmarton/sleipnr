@@ -2,6 +2,10 @@
 # project and client names, device addresses, tailnet names, AWS IDs, test results.
 /private/
 
+# Real configs that were saved outside private/ by mistake
+tailnet*.json
+!tailnet.example.json
+
 # Secrets
 .env
 .env.*
@@ -9,7 +13,50 @@
 *.env
 *.pem
 *.key
+*.p8
+*.p12
+*.pfx
+id_rsa*
+id_ecdsa*
+id_ed25519*
+credentials.json
+.aws/
+.netrc
+.pypirc
 
-# Local settings
+# Logs and dumps. A server's console output can hold a sign-in link.
+*.log
+*.dump
+/tmp/
+
+# Python. Commit uv.lock.
+.venv/
+__pycache__/
+*.py[cod]
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+.coverage.*
+htmlcov/
+
+# Rust. Commit Cargo.lock.
+target/
+
+# Coding agents: personal settings only. Shared ones are committed.
 .claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
+
+# Editors
+.vscode/
+.idea/
+*.swp
+*~
+*.bak
+*.orig
+
+# macOS
 .DS_Store
+._*
