@@ -1,0 +1,9 @@
+{
+  "name": "dev1",
+  "profile": "sleipnr-deploy",
+  "region": "eu-north-1",
+  "image": "ami-00000000000000000",
+  "instance_type": "t4g.large",
+  "disk_gib": 80,
+  "projects": ["p1"]
+}

@@ -1,0 +1,96 @@
+#!/bin/bash
+# Installs the software and the project accounts. infra/server.py runs it on the server as root.
+# It can run again at any time: it upgrades the software and only changes what differs.
+#
+#   setup.sh p1 p2
+set -euo pipefail
+umask 022
+export DEBIAN_FRONTEND=noninteractive
+
+# Trusts a package source only if its key is the one named here.
+add_source() {
+  local name=$1 fingerprint=$2 key_url=$3 source=$4 found
+  curl -fsSL --retry 3 "$key_url" -o "$work/$name.key"
+  found=$(gpg --batch --show-keys --with-colons "$work/$name.key" |
+    awk -F: '$1 == "pub" { main = 1 } $1 == "fpr" && main { print $10; main = 0 }')
+  if [ "$found" != "$fingerprint" ]; then
+    echo "The signing key of $name changed. Expected $fingerprint, got: $found" >&2
+    exit 1
+  fi
+  gpg --batch --yes --dearmor --output "/usr/share/keyrings/$name.gpg" < "$work/$name.key"
+  chmod 0644 "/usr/share/keyrings/$name.gpg"
+  echo "deb [arch=arm64 signed-by=/usr/share/keyrings/$name.gpg] $source" \
+    > "/etc/apt/sources.list.d/$name.list"
+}
+
+install_software() {
+  add_source rex E28636AC71905C6DDE40C1EDFAA6B80F641307A7 \
+    https://pkgs.superlogical.com/rex/keys/rex.asc \
+    "https://pkgs.superlogical.com/rex/apt stable main"
+  add_source claude-code 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE \
+    https://downloads.claude.ai/keys/claude-code.asc \
+    "https://downloads.claude.ai/claude-code/apt/stable stable main"
+
+  # Ubuntu has an unrelated package that is also called rex. This keeps it out.
+  cat > /etc/apt/preferences.d/rex << 'PIN'
+Package: rex
+Pin: origin pkgs.superlogical.com
+Pin-Priority: 1001
+
+Package: rex
+Pin: release *
+Pin-Priority: -1
+PIN
+
+  # Always the newest release. A maker who withdraws one offers an older version instead.
+  apt-get update -q
+  apt-get install -q -y --allow-downgrades rex claude-code
+  dpkg-query -W -f 'Installed: ${Package} ${Version}\n' rex claude-code
+}
+
+# Runs as the project's account, so everything it makes belongs to that account.
+prepare_home() {
+  umask 077
+  cd "$HOME"
+  mkdir -p .claude .config/sleipnr work
+  # Without this, a login could load the Gmail, Drive and Notion connectors of the subscription.
+  python3 - << 'PYTHON'
+import json
+from pathlib import Path
+
+path = Path(".claude/settings.json")
+settings = json.loads(path.read_text()) if path.exists() else {}
+if settings.get("disableClaudeAiConnectors") is not True:
+    path.write_text(json.dumps({**settings, "disableClaudeAiConnectors": True}, indent=2) + "\n")
+PYTHON
+  if ! grep -qs sleipnr/claude.env .bashrc; then
+    cat >> .bashrc << 'BASHRC'
+
+# Sleipnr: use the project's own Claude token, never an API key.
+[ ! -f ~/.config/sleipnr/claude.env ] || . ~/.config/sleipnr/claude.env
+unset ANTHROPIC_API_KEY
+BASHRC
+  fi
+}
+
+add_project() {
+  local project=$1
+  id "$project" > /dev/null 2>&1 || sleipnr-add-project "$project"
+  runuser -u "$project" -- env HOME="/home/$project" \
+    bash -euo pipefail -c "$(declare -f prepare_home); prepare_home"
+  echo "Project account $project is ready."
+}
+
+main() {
+  local project
+  work=/var/lib/sleipnr/setup
+  install -d -m 0700 "$work"
+  export GNUPGHOME=$work
+
+  cloud-init status --wait > /dev/null
+  install_software
+  for project in "$@"; do add_project "$project"; done
+}
+
+# The script arrives on standard input. This keeps the commands in it from reading that.
+main "$@" < /dev/null

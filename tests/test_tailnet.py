@@ -7,13 +7,13 @@ from pathlib import Path
 
 import pytest
 import tailnet
+from common import ConfigError
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import SecretStr
 from tailnet import (
     ApiError,
     Config,
-    ConfigError,
     KeychainError,
     Policy,
     Request,

@@ -1,0 +1,102 @@
+#!/bin/bash
+# Tests that a server is complete and closed. infra/server.py runs it on the server as root.
+# It changes nothing. A test that cannot run counts as failed.
+#
+#   check.sh MAC_ADDRESS p1 p2
+set -uo pipefail
+
+failed=0
+check() {
+  local what=$1
+  shift
+  if "$@" > /dev/null 2>&1; then
+    echo "ok    $what"
+  else
+    echo "FAIL  $what"
+    failed=1
+  fi
+}
+
+# sudo opens a real login session, which is what makes a project's files private.
+as() { sudo -H -u "$1" -- "${@:2}"; }
+# The first command proves that the account works, so a missing account doesn't look like a refusal.
+refused() { as "$1" true && ! as "$@"; }
+inactive() { [ "$(systemctl is-active "$1")" = inactive ]; }
+not_at_boot() { ! systemctl is-enabled "$1"; }
+installed() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1")" = installed ]; }
+mode_is() { [ "$(stat -c '%a %U' "$2")" = "$1" ]; }
+connectors_off() {
+  as "$1" python3 -c 'import json, pathlib, sys
+path = pathlib.Path.home() / ".claude/settings.json"
+sys.exit(json.loads(path.read_text())["disableClaudeAiConnectors"] is not True)'
+}
+
+first_setup_done() { [ "$(cloud-init status)" = 'status: done' ]; }
+idle_check_works() {
+  systemctl is-active sleipnr-idle.timer && systemctl is-enabled sleipnr-idle.timer &&
+    [ "$(systemctl show -p Result --value sleipnr-idle.service)" = success ]
+}
+only_tailscale_listens() {
+  local listeners
+  listeners=$(ss -Htlnp) && ! grep -vE '(127\.[0-9.]+|\[::1\])(%[a-z0-9]+)?:[0-9]+ |"tailscaled"' <<< "$listeners"
+}
+no_aws_credentials() {
+  local base=http://169.254.169.254/latest token code
+  token=$(curl -sf -m 3 -X PUT "$base/api/token" -H 'X-aws-ec2-metadata-token-ttl-seconds: 30') || return 1
+  code=$(curl -s -m 3 -o /dev/null -w '%{http_code}' -H "X-aws-ec2-metadata-token: $token" \
+    "$base/meta-data/iam/security-credentials/")
+  [ "$code" = 404 ]
+}
+internet_works() { timeout 5 bash -c '< /dev/tcp/pkgs.tailscale.com/443'; }
+cannot_reach() { internet_works && ! timeout 4 bash -c "< /dev/tcp/$1/$2"; }
+
+# An update is news, not a failure. Ubuntu refreshes its list of versions about once a day.
+show_version() {
+  local current newest
+  current=$(dpkg-query -W -f '${Version}' "$1" 2> /dev/null) || return 0
+  newest=$(apt-cache policy "$1" | awk '$1 == "Candidate:" { print $2 }')
+  if [ "$current" = "$newest" ]; then
+    echo "info  $1 $current is the newest version"
+  else
+    echo "info  $1 $current is installed and $newest is available: run setup to upgrade"
+  fi
+}
+
+main() {
+  local mac=$1 package project other
+  shift
+
+  check "the first setup finished" first_setup_done
+  check "the idle check runs" idle_check_works
+  check "the server pauses after 60 idle minutes" grep -qx IDLE_MINUTES=60 /etc/sleipnr/idle.conf
+  check "nothing keeps the server on" test ! -e /etc/sleipnr/keep-on
+  for unit in ssh.socket ssh.service; do check "ordinary SSH is off ($unit)" inactive "$unit"; done
+  check "only Tailscale accepts connections" only_tailscale_listens
+  check "the server has no AWS credentials" no_aws_credentials
+  check "the server can't reach the Mac" cannot_reach "$mac" 22
+
+  for package in rex claude-code; do
+    check "$package is installed" installed "$package"
+    show_version "$package"
+  done
+  # These serve several people from one place. Each project runs its own Rex instead.
+  for unit in rex.service rex.socket rex-login-server.service rex-login-server.socket; do
+    check "Rex's shared mode is off ($unit)" not_at_boot "$unit"
+  done
+
+  for project in "$@"; do
+    check "$project has a private home" mode_is "700 $project" "/home/$project"
+    check "$project keeps running after logout" test -e "/var/lib/systemd/linger/$project"
+    check "$project makes private files" [ "$(as "$project" bash -lc umask)" = 0077 ]
+    check "$project has no admin rights" refused "$project" sudo -n true
+    check "$project can't open the admin's files" refused "$project" ls /home/ubuntu
+    check "$project loads no claude.ai connectors" connectors_off "$project"
+    for other in "$@"; do
+      [ "$other" = "$project" ] || check "$project can't open $other's files" refused "$project" ls "/home/$other"
+    done
+  done
+  return "$failed"
+}
+
+# The script arrives on standard input. This keeps the commands in it from reading that.
+main "$@" < /dev/null

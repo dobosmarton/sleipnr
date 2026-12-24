@@ -13,7 +13,6 @@ import http.client
 import json
 import re
 import subprocess
-import sys
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -22,6 +21,7 @@ from pathlib import Path
 from typing import Annotated, Final, Literal, NotRequired, Self, TypedDict
 from urllib.parse import urlencode
 
+from common import ConfigError, InfraError, exit_code, read_config
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -37,22 +37,11 @@ SECURITY: Final = "/usr/bin/security"
 TAILSCALE_ADDRESSES: Final = IPv4Network("100.64.0.0/10")
 
 
-# --- Errors ---
-
-
-class TailnetError(Exception):
-    """Something the person running the script has to act on."""
-
-
-class ConfigError(TailnetError):
+class KeychainError(InfraError):
     pass
 
 
-class KeychainError(TailnetError):
-    pass
-
-
-class ApiError(TailnetError):
+class ApiError(InfraError):
     pass
 
 
@@ -94,16 +83,7 @@ class Config(BaseModel):
 
 
 def load_config(path: Path) -> Config:
-    try:
-        return Config.model_validate_json(path.read_bytes())
-    except OSError as error:
-        raise ConfigError(f"Cannot read {path}: {error.strerror}") from error
-    except ValidationError as error:
-        problems = [
-            f"  {'.'.join(map(str, problem['loc'])) or 'file'}: {problem['msg']}"
-            for problem in error.errors()
-        ]
-        raise ConfigError("\n".join([f"{path} is not valid:", *problems])) from error
+    return read_config(Config, path)
 
 
 # --- The rules. The keys are Tailscale's own names. ---
@@ -350,7 +330,7 @@ def _read_keychain(service: str, *options: str) -> str:
     )
     if found.returncode:
         raise KeychainError(
-            f"The Keychain gave no key named {service}. See step 2 of the runbook."
+            f"The Keychain gave no key named {service}. See infra/README.md."
         )
     return found.stdout
 
@@ -394,6 +374,7 @@ def differences(current: object, wanted: object) -> tuple[str, ...]:
 
 
 def make_plan(tailnet: Tailnet, policy: Policy) -> Plan:
+    """Compare without changing anything. Tailscale also tests the new rules here."""
     state = tailnet.read()
     tailnet.check(policy)
     changes = (
@@ -404,6 +385,7 @@ def make_plan(tailnet: Tailnet, policy: Policy) -> Plan:
 
 
 def apply_plan(tailnet: Tailnet, plan: Plan) -> None:
+    """Write the changes, then read everything back to see that they arrived."""
     if plan.etag is None:
         raise ApiError("Tailscale sent no version for its rules. Nothing was changed.")
     # Approval first: if the second call fails, the tailnet is stricter and not more open.
@@ -437,14 +419,5 @@ def run(arguments: Sequence[str]) -> None:
             raise ConfigError(__doc__ or "")
 
 
-def main() -> int:
-    try:
-        run(sys.argv[1:])
-    except TailnetError as error:
-        print(error, file=sys.stderr)
-        return 1
-    return 0
-
-
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(exit_code(run))
