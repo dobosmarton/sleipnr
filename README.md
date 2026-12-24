@@ -1,0 +1,67 @@
+# Sleipnr
+
+Run coding agents for several projects without worrying that one project's agent can read another project's files.
+
+Each client gets a server of its own, in the client's own cloud. Each project on it gets a Linux account of its own, with its own agent login. You reach the projects from your Mac and your phone over a private network, and nothing is open to the internet.
+
+**Status:** early trial. The scripts in [`infra/`](infra/) set up one server at a time. The launcher that will do this for you doesn't exist yet.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+    mac[Mac]
+    phone[Phone]
+    subgraph tailnet [One client's private network]
+        subgraph server [One client's server]
+            admin[ubuntu: setup only]
+            p1[p1: agent, files, login]
+            p2[p2: agent, files, login]
+        end
+    end
+    mac -- setup, port 22 --> admin
+    mac -- daily work, port 443 --> p1
+    mac --> p2
+    phone -- daily work, port 443 --> p1
+    phone --> p2
+```
+
+| Part | What it does |
+|---|---|
+| [AWS](infra/server.yaml) | One ARM server per client, in a network of its own that accepts no incoming traffic |
+| [Tailscale](infra/tailnet.py) | The private network. Its rules decide which device may reach what |
+| [Rex](https://www.superlogical.com/rex/docs/linux/installation) | Shows the agent's sessions on the Mac and the phone. Each project runs its own |
+| [Claude Code](https://code.claude.com/docs/en/setup) | The agent. Each project logs in with its own token |
+
+The server switches itself off after 60 minutes without work, so you pay for the hours you use.
+
+## What is kept apart, and what isn't
+
+- **Clients** never share a server, a network, a disk or a tailnet.
+- **Projects of one client** share a server. Linux accounts, file permissions and network rules keep them apart.
+- **The server** can't open connections to your Mac or phone, and holds no AWS credentials.
+
+Known gaps between projects of the same client:
+
+- A site that one project opens on `localhost` can be read by the others.
+- Whoever gains full control of the server reaches every project on it.
+- Every program in a project's account can read that project's agent token.
+
+There are no backups yet, so push your work.
+
+## Use it
+
+**[The setup guide](infra/README.md)** covers the first setup, every command, the config files and common problems.
+
+## Work on the code
+
+You need [uv](https://docs.astral.sh/uv/). It installs everything else.
+
+```bash
+uv sync
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck infra/*.sh && uv run pytest
+```
+
+The tests run offline. They never reach AWS, Tailscale or a server.
+
+This repository is public. Real names, addresses and account numbers belong in `private/`, which git ignores. The project rules are in [`CLAUDE.md`](CLAUDE.md).

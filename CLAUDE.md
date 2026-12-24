@@ -15,16 +15,20 @@ The AWS account uses the new AWS experience. These rules are shortened from AWS'
 - Use the limited `sleipnr-deploy` profile for server work, not the full sign-in. It and `sleipnr-build` come from `infra/access.yaml`; do not widen either role without asking.
 - Ask before creating anything that costs money, and after a failed attempt ask whether to keep or remove what was created.
 
+## Servers
+
+`infra/server.py` creates, sets up and tests a server from a config in `private/`. Do not change a server by hand: change the code and run it again. Run `plan` and `check` freely, but ask before `apply`, `setup`, `start` and `stop`. Never make a test in `infra/check.sh` weaker to get it to pass.
+
 ## Tailscale
 
 Access rules and device approval live in `infra/tailnet.py`, with real addresses in `private/tailnet.json`. Do not edit them in the admin console. Run `plan` freely, but ask before `apply`. Never read, print or copy the key from the Keychain, and never loosen a rule or a test to make something work.
 
-## Python
+## Code
 
-Scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
+Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
 
 ```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck infra/*.sh && uv run pytest
 ```
 
 Tests never reach Tailscale, AWS or the Keychain.
