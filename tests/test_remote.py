@@ -1,10 +1,12 @@
 """Offline tests of how scripts run on a server, and of what its answer may do."""
 
+import time
 from pathlib import Path
 
 import pytest
 from fakes import LINK, device
 from lib import remote
+from lib.common import InfraError
 
 
 def test_ssh_accepts_only_the_keys_tailscale_knows() -> None:
@@ -35,3 +37,19 @@ def test_a_link_from_the_server_is_never_opened(
     monkeypatch.setattr(remote, "open_link", opened.append)
     remote.show_output(["ok    test\n", f"# visit: {LINK}\n"], remote.print_line)
     assert opened == []
+
+
+def test_looking_ends_when_a_sign_in_would_be_needed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The real ssh waits for the sign-in. This one waits for a minute."""
+    waits = ["/bin/sh", "-c", f"echo '# visit: {LINK}'; exec sleep 60"]
+    monkeypatch.setattr(remote, "ssh_command", lambda *_arguments: waits)
+
+    def refuse(_link: str) -> None:
+        raise InfraError("not now")
+
+    started = time.monotonic()
+    with pytest.raises(InfraError, match="not now"):
+        remote.run_on_server(device("dev1", []), "", [], sign_in=refuse)
+    assert time.monotonic() - started < 10

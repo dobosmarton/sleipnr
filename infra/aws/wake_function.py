@@ -23,15 +23,19 @@ def answer(status: int, text: str) -> dict[str, object]:
     return {"statusCode": status, "headers": kind, "body": text}
 
 
-def is_allowed(event: dict[str, object]) -> bool:
-    """AWS only knows the hash of the secret, so nobody can read the secret there."""
+def find_caller(event: dict[str, object]) -> str | None:
+    """Who called, or None without the right secret. AWS only knows the secret's hash."""
     try:
         body = str(event.get("body") or "")
         text = base64.b64decode(body) if event.get("isBase64Encoded") else body
-        given = hashlib.sha256(json.loads(text)["secret"].encode()).hexdigest()
+        sent = json.loads(text)
+        given = hashlib.sha256(sent["secret"].encode()).hexdigest()
     except (ValueError, KeyError, TypeError, AttributeError):
-        return False
-    return hmac.compare_digest(given, os.environ["SECRET_HASH"])
+        return None
+    if not hmac.compare_digest(given, os.environ["SECRET_HASH"]):
+        return None
+    caller = sent.get("from")
+    return caller if caller in ("Mac", "iPhone") else "Something"
 
 
 def start(instance: str) -> str:
@@ -50,16 +54,17 @@ def start(instance: str) -> str:
 
 
 def handler(event: dict[str, object], _context: object) -> dict[str, object]:
-    if not is_allowed(event):
+    caller = find_caller(event)
+    if caller is None:
         return answer(403, "Refused.")
     name = os.environ["SERVER_NAME"]
     try:
         before = start(os.environ["INSTANCE_ID"])
     except ClientError as error:
         code = error.response["Error"]["Code"]
-        print(f"AWS did not start {name}: {code}")
+        print(f"{caller} called. AWS did not start {name}: {code}")
         return answer(502, f"AWS could not start {name}: {code}")
+    print(f"{caller} called. {name} was {before}.")
     if before == "running":
         return answer(200, f"{name} is already awake.")
-    print(f"{name} was {before} and is waking up.")
     return answer(200, f"{name} is waking up.")

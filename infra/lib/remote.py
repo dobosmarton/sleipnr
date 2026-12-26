@@ -3,13 +3,29 @@
 import shlex
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Final
 
 from lib.devices import SIGN_IN_LINK, Device, open_link
 
+ADMIN: Final = "ubuntu"
 
-def ssh_command(device: Device, known_hosts: Path, command: Sequence[str]) -> list[str]:
+
+@contextmanager
+def known_hosts_of(device: Device) -> Iterator[Path]:
+    """The keys come from Tailscale, so nobody else can pretend to be the server."""
+    with tempfile.TemporaryDirectory() as folder:
+        known_hosts = Path(folder) / "known_hosts"
+        keys = [f"{device.address} {key}\n" for key in device.host_keys]
+        known_hosts.write_text("".join(keys))
+        yield known_hosts
+
+
+def ssh_command(
+    device: Device, known_hosts: Path, command: Sequence[str], account: str = ADMIN
+) -> list[str]:
     """Tailscale checks who connects, and says which host keys the server has."""
     options = {
         "UserKnownHostsFile": known_hosts,
@@ -21,12 +37,21 @@ def ssh_command(device: Device, known_hosts: Path, command: Sequence[str]) -> li
     return [
         *("ssh", "-F", "/dev/null"),
         *(part for key, value in options.items() for part in ("-o", f"{key}={value}")),
-        f"ubuntu@{device.address}",
+        f"{account}@{device.address}",
         shlex.join(command),
     ]
 
 
-def show_output(lines: Iterable[str], show: Callable[[str], None]) -> None:
+def confirm_in_browser(link: str) -> None:
+    open_link(link)
+    print("Confirm the sign-in on the page that opened.", flush=True)
+
+
+def show_output(
+    lines: Iterable[str],
+    show: Callable[[str], None],
+    sign_in: Callable[[str], None] = confirm_in_browser,
+) -> None:
     """Pass on what the server says, but open Tailscale's sign-in link instead.
 
     Tailscale's own lines start with "# " and come first. A link in any later line is
@@ -38,8 +63,7 @@ def show_output(lines: Iterable[str], show: Callable[[str], None]) -> None:
         if not signing_in:
             show(line)
         elif link := SIGN_IN_LINK.search(line):
-            open_link(link[0])
-            print("Confirm the sign-in on the page that opened.", flush=True)
+            sign_in(link[0])
 
 
 def print_line(line: str) -> None:
@@ -51,25 +75,33 @@ def run_on_server(
     script: str,
     arguments: Sequence[str],
     show: Callable[[str], None] = print_line,
+    sign_in: Callable[[str], None] = confirm_in_browser,
 ) -> bool:
     """Run a shell script on the server, as root. True if it succeeded."""
-    with tempfile.TemporaryDirectory() as folder:
-        known_hosts = Path(folder) / "known_hosts"
-        known_hosts.write_text(
-            "".join(f"{device.address} {key}\n" for key in device.host_keys)
-        )
-        source = Path(folder) / "script"
-        source.write_text(script)
-        command = ["sudo", "bash", "-s", "--", *arguments]
-        with (
-            source.open() as script_input,
-            subprocess.Popen(
-                ssh_command(device, known_hosts, command),
-                stdin=script_input,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-            ) as process,
-        ):
-            show_output(process.stdout or [], show)
+    command = ["sudo", "bash", "-s", "--", *arguments]
+    with (
+        known_hosts_of(device) as known_hosts,
+        tempfile.TemporaryFile("w+") as source,
+    ):
+        source.write(script)
+        source.seek(0)
+        with subprocess.Popen(
+            ssh_command(device, known_hosts, command),
+            stdin=source,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        ) as process:
+            try:
+                show_output(process.stdout or [], show, sign_in)
+            except BaseException:
+                process.kill()  # it would wait for a sign-in that never comes
+                raise
         return process.returncode == 0
+
+
+def open_terminal(device: Device, account: str, command: Sequence[str]) -> bool:
+    """Let you talk to a program on the server yourself. Nothing is read or kept."""
+    with known_hosts_of(device) as known_hosts:
+        ssh = ssh_command(device, known_hosts, command, account)
+        return subprocess.run([ssh[0], "-t", *ssh[1:]], check=False).returncode == 0

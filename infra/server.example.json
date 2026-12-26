@@ -6,5 +6,5 @@
   "instance_type": "t4g.large",
   "disk_gib": 80,
   "projects": ["p1"],
-  "wake_profile": "MY_PROFILE"
+  "admin_profile": "MY_PROFILE"
 }

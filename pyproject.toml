@@ -3,7 +3,10 @@ name = "sleipnr-infra"
 version = "0.1.0"
 description = "Scripts that set up a Sleipnr server and its network"
 requires-python = ">=3.12"
-dependencies = ["pydantic>=2.7"]
+dependencies = [
+    "pydantic>=2.7",
+    "rich>=14",
+]
 
 [dependency-groups]
 dev = ["hypothesis>=6.100", "mypy>=1.10", "pytest>=8.0", "ruff>=0.5", "shellcheck-py>=0.10"]

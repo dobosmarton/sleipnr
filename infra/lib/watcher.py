@@ -57,6 +57,16 @@ def launchctl(*arguments: str) -> bool:
     return done.returncode == 0
 
 
+def is_installed(server: Server, config: Path) -> bool:
+    """It runs, with the settings this code would give it."""
+    file = settings_file(server)
+    if not file.exists() or plistlib.loads(file.read_bytes()) != settings(
+        server, config
+    ):
+        return False
+    return launchctl("print", f"gui/{os.getuid()}/{label(server)}")
+
+
 def install(server: Server, config: Path) -> None:
     remove(server)
     AGENTS.mkdir(exist_ok=True)

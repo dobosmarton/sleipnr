@@ -42,6 +42,15 @@ def read_config[T: BaseModel](model: type[T], path: Path) -> T:
         raise ConfigError("\n".join([f"{path} is not valid:", *problems])) from error
 
 
+def write_private(path: Path, text: str) -> None:
+    """Replace the file in one step. Only your own account can read it."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    draft = path.with_name(f".{path.name}.new")
+    draft.touch(mode=0o600)
+    draft.write_text(text)
+    draft.replace(path)
+
+
 def parse[T: BaseModel](model: type[T], text: str) -> T:
     try:
         return model.model_validate_json(text)
@@ -59,6 +68,10 @@ def wait_for[T](what: str, look: Callable[[], T | None], minutes: int = 15) -> T
             return found
         time.sleep(LOOK_EVERY_SECONDS)
     raise WaitError(f"Gave up after {minutes} minutes waiting for {what}.")
+
+
+def wait_until(what: str, is_so: Callable[[], bool], minutes: int = 15) -> None:
+    wait_for(what, lambda: is_so() or None, minutes)
 
 
 def exit_code(run: Callable[[Sequence[str]], None]) -> int:

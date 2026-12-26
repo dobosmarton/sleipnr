@@ -49,7 +49,7 @@ PIN
   dpkg-query -W -f 'Installed: ${Package} ${Version}\n' rex claude-code
 }
 
-# server.py puts the text of idle.sh into IDLE_CHECK.
+# The text of idle.sh is in IDLE_CHECK, and the text of claude_login.sh in CLAUDE_LOGIN.
 install_idle_check() {
   mkdir -p /etc/sleipnr
   cat > /etc/sleipnr/idle.conf << 'CONF'
@@ -78,14 +78,18 @@ AccuracySec=1s
 [Install]
 WantedBy=timers.target
 UNIT
-  # A newer version of the check may not understand the old notes. The server counts as in use now.
-  if [ -f /run/sleipnr-idle ]; then
-    local uptime
-    uptime=$(cut -d. -f1 /proc/uptime)
-    echo "$uptime 0 $uptime yes" > /run/sleipnr-idle
-  fi
+  # The server counts as in use from now on. Otherwise a new one, which started long ago but was
+  # never used, would power off at once. This also replaces notes from an older version.
+  local uptime
+  uptime=$(cut -d. -f1 /proc/uptime)
+  echo "$uptime 0 $uptime yes" > /run/sleipnr-idle
   systemctl daemon-reload
   systemctl enable -q --now sleipnr-idle.timer
+}
+
+install_claude_login() {
+  printf '%s' "$CLAUDE_LOGIN" > "$work/claude-login"
+  install -m 0755 "$work/claude-login" /usr/local/bin/sleipnr-claude-login
 }
 
 # One file for all projects. %u is the account, so p1's Rex is called dev1-p1 on the tailnet.
@@ -157,8 +161,11 @@ main() {
   cloud-init status --wait > /dev/null
   install_software
   install_idle_check
+  install_claude_login
   configure_rex "$server"
   for project in "$@"; do add_project "$project"; done
+  # Written last: the wizard takes it as proof that all of the above is done.
+  echo "$SETUP_ID" > /etc/sleipnr/setup
 }
 
 # The script arrives on standard input. This keeps the commands in it from reading that.

@@ -54,8 +54,14 @@ class Output(BaseModel):
     value: str = Field(alias="OutputValue")
 
 
+class Parameter(BaseModel):
+    key: str = Field(alias="ParameterKey")
+    value: str = Field(alias="ParameterValue")
+
+
 class Stack(BaseModel):
     status: str = Field(alias="StackStatus")
+    parameters: list[Parameter] = Field(alias="Parameters", default=[])
     outputs: list[Output] = Field(alias="Outputs", default=[])
 
     def output(self, key: str) -> str:
@@ -67,6 +73,10 @@ class Stack(BaseModel):
 
 class Stacks(BaseModel):
     stacks: list[Stack] = Field(alias="Stacks")
+
+
+class DeployedTemplate(BaseModel):
+    text: str = Field(alias="TemplateBody")
 
 
 class ResourceChange(BaseModel):
@@ -130,7 +140,9 @@ def find_stack(aws: RunAws, name: str) -> Stack | None:
         if "does not exist" in str(error):
             return None
         raise
-    return parse(Stacks, text).stacks[0]
+    stack = parse(Stacks, text).stacks[0]
+    # An interrupted plan leaves a stack behind that holds nothing but a draft.
+    return None if stack.status == "REVIEW_IN_PROGRESS" else stack
 
 
 def existing_stack(aws: RunAws, name: str) -> Stack:
@@ -138,6 +150,20 @@ def existing_stack(aws: RunAws, name: str) -> Stack:
     if stack is None:
         raise AwsError(f"AWS has no stack called {name} yet. Run server.py apply.")
     return stack
+
+
+def matches_code(aws: RunAws, template: Template) -> bool:
+    """Compare what AWS has with the code. Unlike a plan, this makes no draft."""
+    stack = find_stack(aws, template.stack)
+    if stack is None or not stack.status.endswith("_COMPLETE"):
+        return False
+    named = ("--stack-name", template.stack)
+    deployed = parse(DeployedTemplate, aws(["cloudformation", "get-template", *named]))
+    values = {parameter.key: parameter.value for parameter in stack.parameters}
+    wanted = (FOR_AWS / template.file).read_text()
+    # AWS also lists what has a default in the template. The text comparison covers that.
+    has_values = template.values.items() <= values.items()
+    return deployed.text.strip() == wanted.strip() and has_values
 
 
 def create_draft(aws: RunAws, template: Template, kind: str, draft: str) -> None:
@@ -191,12 +217,20 @@ def deploy_template(aws: RunAws, template: Template) -> None:
     if find_stack(aws, template.stack) and not plan_template(aws, template):
         return
     values = [f"{key}={value}" for key, value in template.values.items()]
+    overrides = ("--parameter-overrides", *values) if values else ()
     aws(
         [
             *("cloudformation", "deploy", "--stack-name", template.stack),
             *("--template-file", str(FOR_AWS / template.file)),
             *template.options,
             *("--tags", f"sleipnr={template.server}"),
-            *("--parameter-overrides", *values),
+            *overrides,
         ]
     )
+
+
+def delete_stack(aws: RunAws, name: str, role: str | None = None) -> None:
+    named = ("--stack-name", name)
+    as_role = ("--role-arn", role) if role else ()
+    aws(["cloudformation", "delete-stack", *named, *as_role])
+    aws(["cloudformation", "wait", "stack-delete-complete", *named])

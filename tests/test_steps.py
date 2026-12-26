@@ -1,0 +1,349 @@
+"""Offline tests of the steps: what counts as done, and what needs your yes."""
+
+import json
+from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from time import sleep
+
+import pytest
+from fakes import DEV1, FakeAws, FakeScreen, config_with, device, tailnet_with
+from lib import rex, servers, wake_service
+from lib.aws import Aws, AwsError
+from lib.common import InfraError
+from lib.config_files import ConfigFiles
+from lib.devices import DeviceError, Tailnet
+from lib.facts import Facts
+from lib.screen import StoppedError
+from lib.step import NotYetError, WaitingError
+from lib.tailscale_api import KeyRefusedError, ListedDevice, Response, TailnetApi
+from lib.wake_service import Access
+from pydantic import SecretStr
+from steps import apps, cloud, mac, machine, network, waking
+from steps import context as context_module
+from steps.context import OLD_SIGN_IN, AsleepError, Context
+
+
+@pytest.fixture
+def context(tmp_path: Path) -> Context:
+    files = ConfigFiles("dev1", tmp_path)
+    files.save_server(DEV1)
+    files.save_tailnet(config_with(1))
+    return Context(FakeScreen(), files)
+
+
+@pytest.fixture
+def screen(context: Context) -> FakeScreen:
+    assert isinstance(context.screen, FakeScreen)
+    return context.screen
+
+
+type UseAws = Callable[[Callable[[Sequence[str]], str]], None]
+
+
+@pytest.fixture
+def use_aws(monkeypatch: pytest.MonkeyPatch) -> UseAws:
+    def use(aws: Callable[[Sequence[str]], str]) -> None:
+        monkeypatch.setattr(Context, "aws", lambda _self: aws)
+        monkeypatch.setattr(Context, "admin", lambda _self: aws)
+
+    return use
+
+
+def use_tailnet(monkeypatch: pytest.MonkeyPatch, tailnet: Tailnet) -> None:
+    for module in (network, machine, apps, servers, context_module):
+        monkeypatch.setattr(module, "read_tailnet", lambda: tailnet)
+
+
+class TestThisMac:
+    def test_missing_tools_are_named_and_need_your_yes(
+        self,
+        context: Context,
+        screen: FakeScreen,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        ran: list[Sequence[str]] = []
+        gone = mac.Tool("Something", "no-such-program", ("something",))
+        monkeypatch.setattr(mac, "TOOLS", (gone,))
+        monkeypatch.setattr("shutil.which", {"brew": "/brew"}.get)
+        monkeypatch.setattr(mac, "run_in_terminal", ran.append)
+        with pytest.raises(NotYetError, match="Something"):
+            mac.check_tools()
+        screen.says_yes = False
+        with pytest.raises(StoppedError):
+            mac.install_tools(context)
+        assert ran == []
+
+    def test_pressing_enter_everywhere_gives_a_working_config(
+        self, context: Context
+    ) -> None:
+        context.files.server_path.unlink()
+        with pytest.raises(NotYetError):
+            mac.check_answers(context)
+        mac.ask_questions(context)
+        server = context.files.server()
+        assert (server.projects, server.instance_type) == (["p1"], "t4g.large")
+        assert (server.admin_profile, server.profile) == ("sleipnr", "sleipnr-deploy")
+
+    def test_the_answers_are_used(self, context: Context, screen: FakeScreen) -> None:
+        screen.answers = ["2", "small", "eu-west-1", "client"]
+        mac.ask_questions(context)
+        server = context.files.server()
+        assert server.projects == ["p1", "p2"]
+        assert (server.region, server.profile) == ("eu-west-1", "client-deploy")
+
+
+class TestAws:
+    def test_the_free_plan_is_not_enough(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(cloud, "is_signed_in", lambda _aws: True)
+        monkeypatch.setattr(cloud, "is_on_free_plan", lambda _aws: True)
+        with pytest.raises(NotYetError, match="free plan"):
+            cloud.check_sign_in(context)
+
+    def test_an_old_sign_in_is_renewed_once(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        signed_in: list[object] = []
+        monkeypatch.setattr("steps.context.sign_in", signed_in.append)
+
+        def deploy() -> None:
+            if not signed_in:
+                raise AwsError(f"The {OLD_SIGN_IN}")
+
+        context.with_new_sign_in(deploy)
+        assert len(signed_in) == 1
+
+    def test_any_other_error_is_passed_on(self, context: Context) -> None:
+        def deploy() -> None:
+            raise AwsError("not allowed")
+
+        with pytest.raises(AwsError, match="not allowed"):
+            context.with_new_sign_in(deploy)
+
+
+class TestServer:
+    def test_an_older_server_counts_as_done_and_is_never_changed(
+        self, context: Context, use_aws: UseAws, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        aws = FakeAws()
+        use_aws(aws)
+        monkeypatch.setattr(machine, "matches_code", lambda *_arguments: False)
+        assert "The code has changed since" in machine.check_server(context)
+        machine.create_server(context)
+        assert "deploy" not in aws.asked
+
+    def test_creating_shows_the_price_and_needs_your_yes(
+        self,
+        context: Context,
+        screen: FakeScreen,
+        use_aws: UseAws,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        aws = FakeAws(exists=False, replacement="False")
+        use_aws(aws)
+        monkeypatch.setattr(machine, "describe_price", lambda *_arguments: "a lot.")
+        with pytest.raises(NotYetError, match="doesn't exist"):
+            machine.check_server(context)
+        screen.says_yes = False
+        with pytest.raises(StoppedError):
+            machine.create_server(context)
+        assert "dev1 costs a lot." in screen.shown
+        assert "deploy" not in aws.asked
+        screen.says_yes = True
+        machine.create_server(context)
+        assert "deploy" in aws.asked
+
+    def test_the_newest_image_is_looked_up_once_and_kept(
+        self, context: Context, use_aws: UseAws, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        image = "ami-0123456789abcdef0"
+        fake = FakeAws(exists=False, replacement="False")
+
+        def aws(arguments: Sequence[str]) -> str:
+            if arguments[0] == "ssm":
+                return json.dumps({"Parameter": {"Value": image}})
+            return fake(arguments)
+
+        use_aws(aws)
+        monkeypatch.setattr(machine, "describe_price", lambda *_arguments: "")
+        context.files.save_server(DEV1.model_copy(update={"image": None}))
+        machine.create_server(context)
+        assert context.files.server().image == image
+
+
+class TestJoining:
+    def test_a_sleeping_server_has_joined(
+        self, context: Context, use_aws: UseAws, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        use_aws(FakeAws())
+        asleep = tailnet_with(device("dev1", ["tag:server"], online=False))
+        use_tailnet(monkeypatch, asleep)
+        monkeypatch.setattr(servers, "is_running", lambda *_arguments: False)
+        assert "is in your tailnet" in machine.check_joined(context)
+        monkeypatch.setattr(servers, "is_running", lambda *_arguments: True)
+        with pytest.raises(NotYetError):
+            machine.check_joined(context)
+
+    def test_a_project_needs_the_address_it_really_has(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        use_tailnet(monkeypatch, tailnet_with(device("dev1-p1", [])))
+        with pytest.raises(NotYetError, match="rules don't know p1"):
+            machine.check_projects(context)
+        config = context.files.tailnet()
+        projects = {"p1": "100.64.0.9"}
+        context.files.save_tailnet(config.model_copy(update={"projects": projects}))
+        assert machine.check_projects(context) == "p1"
+
+    def test_connecting_saves_the_address_and_updates_the_rules(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        applied: list[object] = []
+
+        class FakeApi:
+            def devices(self) -> list[ListedDevice]:
+                return []
+
+        class FakePlan:
+            changes = ("+ p1",)
+
+        def connect(_server: object, project: str, _approve: object) -> object:
+            return device(f"dev1-{project}", [])
+
+        monkeypatch.setattr(Context, "api", lambda _self: FakeApi())
+        monkeypatch.setattr(servers, "connect_project", connect)
+        monkeypatch.setattr(machine, "make_plan", lambda *_arguments: FakePlan())
+        monkeypatch.setattr(
+            machine, "apply_plan", lambda _api, plan: applied.append(plan)
+        )
+        machine.connect_projects(context)
+        assert context.files.tailnet().projects["p1"] == "100.64.0.9"
+        assert len(applied) == 1
+
+
+class TestNetwork:
+    def test_without_tailscale_there_is_something_to_do(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def off() -> Tailnet:
+            raise DeviceError("off")
+
+        monkeypatch.setattr(network, "read_tailnet", off)
+        with pytest.raises(NotYetError, match="isn't connected"):
+            network.check_devices(context)
+
+    def test_a_key_that_lacks_a_right_must_be_replaced(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        rights = frozenset({"policy_file", "devices:core:read"})
+
+        def connect(_self: object) -> TailnetApi:
+            return TailnetApi(lambda _request: Response(200, ""), SecretStr(""), rights)
+
+        monkeypatch.setattr(network, "read_item", lambda _service: "there")
+        monkeypatch.setattr(Context, "api", connect)
+        with pytest.raises(NotYetError, match="dns, devices:core"):
+            network.check_key(context)
+        with pytest.raises(WaitingError, match="after the Tailscale key"):
+            network.check_rules(context)
+
+    def test_a_key_that_was_deleted_at_tailscale_is_asked_for_again(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def refused(_self: object) -> TailnetApi:
+            raise KeyRefusedError("no longer accepted")
+
+        monkeypatch.setattr(network, "read_item", lambda _service: "there")
+        monkeypatch.setattr(Context, "api", refused)
+        with pytest.raises(NotYetError, match="no longer accepts"):
+            network.check_key(context)
+
+
+class TestClaude:
+    @pytest.mark.parametrize("variable", ["REX_BLOCK", "CLAUDECODE"])
+    def test_a_terminal_that_keeps_its_output_is_refused(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch, variable: str
+    ) -> None:
+        for name in apps.KEEPS_OUTPUT:
+            monkeypatch.delenv(name, raising=False)
+        monkeypatch.setenv(variable, "1")
+        opened: list[object] = []
+        monkeypatch.setattr(apps, "open_terminal", lambda *_all: opened.append(1))
+        with pytest.raises(InfraError, match="normal terminal"):
+            apps.sign_in_claude(context)
+        assert opened == []
+
+    def test_every_project_needs_its_own_token(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        both = DEV1.model_copy(update={"projects": ["p1", "p2"]})
+        context.files.save_server(both)
+        facts = Facts(frozenset({"claude p1"}))
+        monkeypatch.setattr(Context, "facts", lambda _self: facts)
+        with pytest.raises(NotYetError, match="p2"):
+            apps.check_claude(context)
+
+
+class TestRex:
+    def test_the_app_must_know_the_full_address(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        use_tailnet(monkeypatch, tailnet_with(device("dev1-p1", [])))
+        known = "https://dev1-p1.example.ts.net"
+        monkeypatch.setattr(rex, "knows_host", lambda address: address == known)
+        assert apps.check_mac_app(context) == "knows p1"
+
+
+class TestWaking:
+    def test_the_iphone_counts_only_after_it_has_called(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        access = Access(secret="made-up", address="https://one.example/")
+        monkeypatch.setattr(wake_service, "find_access", lambda _server: access)
+        monkeypatch.setattr(waking, "phone_has_called", lambda _context: False)
+        with pytest.raises(NotYetError):
+            waking.check_automation(context)
+
+    def test_you_are_warned_that_the_iphone_shows_the_secrets(
+        self, context: Context, screen: FakeScreen, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(waking, "phone_has_called", lambda _context: True)
+        waking.explain_automation(context)
+        assert "never share a picture" in " ".join(screen.shown)
+
+
+class TestOldSignIn:
+    def test_it_is_renewed_once_before_others_use_it(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        renewed: list[bool] = []
+
+        def renew(_aws: Aws, _arguments: Sequence[str]) -> str:
+            sleep(0.05)
+            renewed.append(True)
+            raise AwsError("A sign-in that doesn't work is for the check to report.")
+
+        def use(_number: int) -> int:
+            context.aws()
+            return len(renewed)
+
+        monkeypatch.setattr(Aws, "__call__", renew)
+        with ThreadPoolExecutor() as pool:
+            assert list(pool.map(use, range(5))) == [1] * 5
+
+
+class TestLookingInside:
+    def test_a_sleeping_server_is_not_called_missing(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asleep = tailnet_with(device("dev1", ["tag:server"], online=False))
+        use_tailnet(monkeypatch, asleep)
+        with pytest.raises(AsleepError, match="asleep"):
+            context.facts()
+
+    def test_what_comes_later_says_what_it_waits_for(self, context: Context) -> None:
+        context.files.tailnet_path.unlink()
+        with pytest.raises(WaitingError, match="after your devices"):
+            network.check_rules(context)

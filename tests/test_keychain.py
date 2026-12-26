@@ -51,3 +51,10 @@ def test_a_secret_that_was_not_saved_is_reported(security: FakeSecurity) -> None
     with pytest.raises(keychain.KeychainError, match="did not save") as caught:
         keychain.save_item("test", "dev1", SECRET)
     assert SECRET not in str(caught.value)
+
+
+def test_macos_guards_the_tailscale_key(security: FakeSecurity) -> None:
+    keychain.save_guarded_item("test", "id", SECRET)
+    (added,) = [typed for typed in security.typed if typed.startswith("add-")]
+    assert ' -T "" ' in added
+    assert SECRET not in " ".join(security.arguments)

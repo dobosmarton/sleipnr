@@ -1,6 +1,7 @@
 """What several test files share: an example server, a fake AWS and fake devices."""
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,6 +10,7 @@ from lib.aws import AwsError
 from lib.common import read_config
 from lib.devices import Device, Tailnet
 from lib.server_config import Server
+from lib.tailnet_rules import Config
 
 INFRA = Path(__file__).parent.parent / "infra"
 EXAMPLE = INFRA / "server.example.json"
@@ -87,3 +89,66 @@ def device(name: str, tags: list[str], online: bool = True, owner: int = 1) -> D
 def tailnet_with(*others: Device) -> Tailnet:
     peers = {str(number): other for number, other in enumerate(others)}
     return Tailnet(Self=device("mac", []), Peer=peers)
+
+
+def config_with(count: int) -> Config:
+    """A config with this many projects on the tailnet, and one that is not on it yet."""
+    projects = {f"p{n}": f"100.64.1.{n}" for n in range(1, count + 1)}
+    return Config(
+        keychain="test",
+        login="you@example.com",
+        mac="100.64.0.1",
+        phone="100.64.0.2",
+        projects={**projects, f"p{count + 1}": ""},
+    )
+
+
+@dataclass(slots=True)
+class FakeScreen:
+    """Gives prepared answers, and remembers what was shown."""
+
+    answers: list[str] = field(default_factory=list)
+    says_yes: bool = True
+    shown: list[str] = field(default_factory=list)
+    questions: list[str] = field(default_factory=list)
+
+    def heading(self, text: str) -> None:
+        self.shown.append(text)
+
+    def say(self, text: str) -> None:
+        self.shown.append(text)
+
+    def done(self, text: str) -> None:
+        self.shown.append(f"done: {text}")
+
+    def missing(self, text: str) -> None:
+        self.shown.append(f"missing: {text}")
+
+    def unknown(self, text: str) -> None:
+        self.shown.append(f"unknown: {text}")
+
+    def confirm(self, question: str) -> bool:
+        self.questions.append(question)
+        return self.says_yes
+
+    def ask(self, question: str, pattern: str, default: str = "") -> str:
+        self.questions.append(question)
+        answer = self.answers.pop(0) if self.answers else default
+        assert re.fullmatch(pattern, answer)
+        return answer
+
+    def ask_secret(self, question: str) -> str:
+        self.questions.append(question)
+        return self.answers.pop(0)
+
+    def choose(self, question: str, options: Sequence[str], default: str) -> str:
+        self.questions.append(question)
+        answer = self.answers.pop(0) if self.answers else default
+        assert answer in options
+        return answer
+
+    def wait_for_enter(self, text: str) -> None:
+        self.shown.append(text)
+
+    def open_page(self, address: str) -> None:
+        self.shown.append(address)

@@ -1,0 +1,19 @@
+#!/bin/bash
+# Starts the wizard: ./sleipnr setup, ./sleipnr status or ./sleipnr remove.
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+
+if [ "$(uname)" != Darwin ]; then
+  echo "This wizard runs on a Mac." >&2
+  exit 1
+fi
+if ! command -v uv > /dev/null; then
+  if ! command -v brew > /dev/null; then
+    echo "First install Homebrew from https://brew.sh. Then run this again." >&2
+    exit 1
+  fi
+  read -rp "This needs uv, which runs its Python code. Install it with Homebrew? [y/n] " answer
+  [ "$answer" = y ] || exit 1
+  brew install uv
+fi
+exec uv run --quiet --project "$here" "$here/infra/wizard.py" "$@"

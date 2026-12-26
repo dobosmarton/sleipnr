@@ -22,6 +22,7 @@ class Device(BaseModel):
     dns_name: str = Field(alias="DNSName")
     addresses: list[str] = Field(alias="TailscaleIPs")
     online: bool = Field(alias="Online")
+    system: str = Field(alias="OS", default="")
     owner: int = Field(alias="UserID")
     tags: list[str] = Field(alias="Tags", default=[])
     host_keys: list[str] = Field(alias="sshHostKeys", default=[])
@@ -35,9 +36,31 @@ class Device(BaseModel):
         return self.addresses[0]
 
 
+class User(BaseModel):
+    login: str = Field(alias="LoginName")
+
+
+class Connection(BaseModel):
+    state: str = Field(alias="BackendState")
+
+
 class Tailnet(BaseModel):
     this_mac: Device = Field(alias="Self")
     others: dict[str, Device] | None = Field(alias="Peer", default=None)
+    users: dict[str, User] = Field(alias="User", default={})
+
+    @property
+    def login(self) -> str:
+        return self.users[str(self.this_mac.owner)].login
+
+    @property
+    def phones(self) -> list[Device]:
+        """Your own ones. A device with a tag belongs to nobody."""
+        return [
+            device
+            for device in (self.others or {}).values()
+            if device.system == "iOS" and device.owner == self.this_mac.owner
+        ]
 
 
 def read_tailnet() -> Tailnet:
@@ -46,6 +69,8 @@ def read_tailnet() -> Tailnet:
     )
     if done.returncode:
         raise DeviceError("Tailscale is not running on this Mac.")
+    if parse(Connection, done.stdout).state != "Running":
+        raise DeviceError("Tailscale is not connected on this Mac.")
     return parse(Tailnet, done.stdout)
 
 

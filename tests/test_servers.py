@@ -1,11 +1,12 @@
 """Offline tests. No test reaches AWS, Tailscale or a server."""
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
-import server
-from fakes import DEV1, EXAMPLE, INFRA, FakeAws, device, tailnet_with
+from fakes import DEV1, EXAMPLE, INFRA, LINK, FakeAws, device, tailnet_with
+from lib import servers
 from lib.common import ConfigError, InfraError, read_config
 from lib.devices import Device
 from lib.server_config import Server
@@ -35,7 +36,7 @@ class TestConfig:
 
     def test_the_values_have_the_names_the_template_uses(self) -> None:
         template = (INFRA / "aws/server.yaml").read_text()
-        for name in server.template_values(DEV1):
+        for name in servers.template_values(DEV1):
             assert f"\n  {name}:\n" in template
 
 
@@ -43,19 +44,19 @@ class TestApply:
     @pytest.mark.parametrize("exists", [True, False])
     def test_a_change_is_deployed_protected_and_checked(self, exists: bool) -> None:
         aws = FakeAws(exists=exists, replacement="False")
-        server.apply(aws, DEV1)
+        servers.apply(aws, DEV1)
         order = ["deploy", "set-stack-policy", "describe-security-groups"]
         assert [action for action in aws.asked if action in order] == order
 
     def test_without_a_change_nothing_is_deployed(self) -> None:
         aws = FakeAws()
-        server.apply(aws, DEV1)
+        servers.apply(aws, DEV1)
         assert "deploy" not in aws.asked
         assert "set-stack-policy" in aws.asked
 
     def test_an_open_firewall_is_an_error(self) -> None:
         with pytest.raises(InfraError, match="not closed"):
-            server.apply(FakeAws(inbound=[{"FromPort": 22}]), DEV1)
+            servers.apply(FakeAws(inbound=[{"FromPort": 22}]), DEV1)
 
 
 class TestConnect:
@@ -63,8 +64,8 @@ class TestConnect:
         self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
     ) -> None:
         ready = tailnet_with(device("dev1", ["tag:server"]), device("dev1-p1", []))
-        monkeypatch.setattr(server, "read_tailnet", lambda: ready)
-        server.connect(DEV1)
+        monkeypatch.setattr(servers, "read_tailnet", lambda: ready)
+        servers.connect(DEV1)
         assert '"p1": "100.64.0.9"' in capsys.readouterr().out
 
     def test_a_server_that_pauses_during_a_sign_in_is_reported(
@@ -72,17 +73,17 @@ class TestConnect:
     ) -> None:
         paused = device("dev1", ["tag:server"], online=False)
         signed_in = tailnet_with(paused, device("dev1-p1", []))
-        monkeypatch.setattr(server, "read_tailnet", lambda: signed_in)
+        monkeypatch.setattr(servers, "read_tailnet", lambda: signed_in)
         with pytest.raises(InfraError, match="paused"):
-            server.connect(DEV1)
+            servers.connect(DEV1)
 
     def test_an_old_device_is_not_taken_for_a_new_server(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         old = tailnet_with(device("dev1", ["tag:server"], online=False))
-        monkeypatch.setattr(server, "read_tailnet", lambda: old)
+        monkeypatch.setattr(servers, "read_tailnet", lambda: old)
         with pytest.raises(InfraError, match="offline"):
-            server.join(FakeAws(), DEV1)
+            servers.join(FakeAws(), DEV1)
 
 
 class TestCheck:
@@ -103,6 +104,49 @@ class TestCheck:
         open_ports: set[int],
         problem: str,
     ) -> None:
-        monkeypatch.setattr(server, "is_open", lambda _, port: port in open_ports)
+        monkeypatch.setattr(servers, "is_open", lambda _, port: port in open_ports)
         with pytest.raises(InfraError, match=problem):
-            server.check_project(tailnet_with(*others), "dev1-p1")
+            servers.check_project(tailnet_with(*others), "dev1-p1")
+
+
+class TestConnectingAProject:
+    @pytest.fixture
+    def opened(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """Sign-in links that were opened. Waiting looks three times and never sleeps."""
+        opened: list[str] = []
+
+        def wait[T](what: str, look: Callable[[], T | None]) -> T:
+            for _ in range(3):
+                if (found := look()) is not None:
+                    return found
+            raise AssertionError(f"waited too long for {what}")
+
+        monkeypatch.setattr(servers, "wait_for", wait)
+        monkeypatch.setattr(servers, "open_link", opened.append)
+        return opened
+
+    def test_one_that_was_just_approved_needs_no_link(
+        self, opened: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        host = device("dev1", ["tag:server"])
+        still_offline = tailnet_with(host, device("dev1-p1", [], online=False))
+        online = tailnet_with(host, device("dev1-p1", []))
+        answers = iter([still_offline, still_offline, online])
+        monkeypatch.setattr(servers, "read_tailnet", lambda: next(answers, online))
+        monkeypatch.setattr(servers, "rex_sign_in_link", lambda *_arguments: None)
+        assert servers.connect_project(DEV1, "p1").name == "dev1-p1"
+        assert opened == []
+
+    def test_a_new_one_is_approved_after_its_link_was_opened(
+        self, opened: list[str], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        host = device("dev1", ["tag:server"])
+        now = [tailnet_with(host)]
+        monkeypatch.setattr(servers, "read_tailnet", lambda: now[-1])
+        monkeypatch.setattr(servers, "rex_sign_in_link", lambda *_arguments: LINK)
+
+        def approve() -> None:
+            assert opened == [LINK]
+            now.append(tailnet_with(host, device("dev1-p1", [])))
+
+        assert servers.connect_project(DEV1, "p1", approve).name == "dev1-p1"

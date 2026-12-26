@@ -136,6 +136,28 @@ def test_an_awake_server_is_left_alone(ec2: FakeEc2) -> None:
     assert "already awake" in call({"body": json.dumps({"secret": SECRET})})[1]
 
 
+@pytest.mark.parametrize(
+    ("sent", "logged"),
+    [
+        ({"from": "iPhone"}, "iPhone called. dev1 was stopped."),
+        ({"from": "Mac"}, "Mac called. dev1 was stopped."),
+        ({}, "Something called. dev1 was stopped."),
+        ({"from": "a\nfake line"}, "Something called. dev1 was stopped."),
+        ({"from": ["iPhone"]}, "Something called. dev1 was stopped."),
+    ],
+    ids=str,
+)
+def test_the_log_says_who_called(
+    ec2: FakeEc2,
+    capsys: pytest.CaptureFixture[str],
+    sent: dict[str, object],
+    logged: str,
+) -> None:
+    assert ec2.started == []
+    call({"body": json.dumps({"secret": SECRET, **sent})})
+    assert capsys.readouterr().out == f"{logged}\n"
+
+
 def test_the_function_fits_into_a_parameter() -> None:
     assert len((INFRA / "aws/wake_function.py").read_bytes()) <= 4096
 
