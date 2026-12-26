@@ -1,0 +1,73 @@
+---
+name: sleipnr-setup
+description: Set up, repair or remove a Sleipnr server together with a person, through the ./sleipnr wizard. Also to continue a setup that stopped, or to add a project.
+allowed-tools: Bash(./sleipnr status *)
+---
+
+# Configure Sleipnr together with a person
+
+The wizard, `./sleipnr setup`, does the work. The person is the **pilot**: they run it, sign in and answer its questions. You are the **co-pilot**: you see where the setup stands, say what comes next, and find out why something stopped.
+
+- **The pilot runs `setup` and `remove`** in the Terminal app, from the root of this repository. Both ask questions and for keys, and a window that belongs to a coding agent or to Rex saves what it shows.
+- **You run `./sleipnr status`.** It shows the same steps and changes nothing. macOS then asks the pilot for the Tailscale key, so tell them first: choose **Allow**, never **Always Allow**. Run it at the start, after a stop and at the end, not in between.
+- **What else you may run** is in [`AGENTS.md`](../../../AGENTS.md), under Servers and Tailscale.
+- **Secrets stay with the pilot.** That means the Tailscale key, Claude tokens, sign-in links, and pictures of the question iOS asks about **Sleipnr Wake**. If one lands in this conversation, say so and have it replaced: see [Leaked](#leaked).
+
+## Set up, or continue a setup
+
+There is no saved progress. Each run looks at what is really there, skips what is done and continues, so the same command is right for a new server and for a half-finished one.
+
+1. **Look.** Run `./sleipnr status`. "There is no … yet" means starting from zero. Otherwise read each line:
+
+   | Sign | Meaning |
+   |---|---|
+   | ✓ | Done |
+   | ○ | To do. "This comes after …" means that an earlier step comes first |
+   | ? | It could not look. "Asleep" is normal, because the server pauses itself. Any other text is a problem to solve first |
+
+   Done when you can say for every line that isn't ✓ why it isn't.
+
+2. **Prepare.** Read [steps.md](steps.md) for those steps. Tell the pilot in one short list what they need at hand, what will cost money and what replaces something they have. Costs are in [`infra/README.md`](../../../infra/README.md), under Before you start. Done when the pilot says they have it all.
+
+3. **Hand over.** Give the command, `./sleipnr setup NAME`. Say that Ctrl-C is safe at any point, and that you need the last lines if it stops. Then wait for the pilot.
+
+4. **When it stops,** find the cause before you suggest anything: the message, then the step in [steps.md](steps.md), then When something goes wrong in [`infra/README.md`](../../../infra/README.md), then the code in `infra/steps/`. Fix that cause and have the pilot run the same command again. A failing test or a refused approval has found something: solve what it found, and leave the test, rule or role as it is.
+
+5. **Finish.** Done when all three are true:
+   - the wizard ended with "All tests passed" and "is ready"
+   - `./sleipnr status` shows ✓ on every line
+   - opening Rex wakes the server from sleep, once from the Mac and once from the iPhone
+
+## Change something
+
+Edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. It does what the change needs.
+
+- **Add a project:** add `p2` to `projects`. Keep these neutral names, because device names can end up in public certificate logs.
+- **Everything else** is in [`infra/README.md`](../../../infra/README.md), under Change something. It says what restarts the server, and what would wipe its disk.
+
+## Remove a server
+
+`./sleipnr remove NAME` deletes the server, its disk and all work on it, for good.
+
+1. **Look for work that exists only there.** The server must be awake for this. Starting it costs money, so ask first. Then run this once per project:
+
+   ```bash
+   ssh p1@NAME bash -s < .agents/skills/sleipnr-setup/scripts/unsaved-work.sh
+   ```
+
+   Done when the pilot has heard the result for every project and saved what they want to keep.
+
+2. **Hand over.** The pilot runs `./sleipnr remove NAME`. It lists what it will delete, and starts only after they type the name.
+
+3. **Go through the list it ends with.** Only the pilot can do those parts. An old device that stays in Tailscale blocks the next setup with the same name. Done when each item is confirmed.
+
+4. **Check for leftovers that cost money.** `aws cloudformation list-stacks` must show every `sleipnr-` and `wake-` stack of this server as `DELETE_COMPLETE`.
+
+## Leaked
+
+| What | Replace it like this |
+|---|---|
+| Tailscale key | The pilot deletes it under [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) and runs `setup` again |
+| Claude token | The pilot revokes it in their Claude account settings, then runs `ssh -t p1@NAME sleipnr-claude-login` in the Terminal app |
+| Wake secret | `uv run infra/wake.py renew private/NAME.json`, after a yes. Then tap **Sleipnr Wake** on the iPhone |
+| Sign-in link | Stop the wizard with Ctrl-C and run it again. Then look for unknown devices on the [Machines page](https://login.tailscale.com/admin/machines) |

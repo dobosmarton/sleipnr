@@ -1,0 +1,44 @@
+# Sleipnr
+
+This repository is public. Never put project names, client names, addresses, account numbers or keys in files, commits, branches, pull requests or issues. Real values go in `private/`, which git ignores.
+
+## AWS
+
+The AWS account uses the new AWS experience. These rules are shortened from AWS's [starter rules](https://github.com/aws/agent-toolkit-for-aws/blob/main/rules/aws-starter-rules.md). The Agent Toolkit itself is deliberately not installed, because it would give every coding agent on the machine access to AWS.
+
+- An AWS "project" contains one AWS account. People are "team members" invited by email, not IAM users. Do not create IAM users or assign roles to people.
+- Billing, spend limits, team members and the selected Region are in [AWS Settings](https://settings.aws.com/). Budgets are in the Billing and Cost Management console.
+- Create every regional resource in the selected Region, `eu-north-1`. Exceptions: CloudFront is global, and AWS WAF and CloudWatch Logs may use `us-east-1` when a global resource needs them.
+- Do not use CloudFormation StackSets, Lambda@Edge, cross-Region replication, multi-Region KMS keys or Route 53 cross-Region routing.
+- Not every AWS service is available. If one fails, run `aws freetier get-account-plan-state`, then check the [supported services](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html) for that plan.
+- If something that worked suddenly returns "Access Denied", ask whether a spend limit has paused the project or is about to. AWS blocks starting servers about 7 days before the limit would be reached.
+- Use the limited `sleipnr-deploy` profile for server work, not the full sign-in. It and `sleipnr-build` come from `infra/aws/access.yaml`; do not widen either role without asking.
+- Ask before creating anything that costs money, and after a failed attempt ask whether to keep or remove what was created.
+
+## Servers
+
+`./sleipnr` is the wizard for people: `setup`, `status` and `remove`. Run `status` freely. The person runs `setup` and `remove` themselves, because both ask for sign-ins and keys. To help someone with them, use the skill in `.agents/skills/sleipnr-setup/`. Change it together with the wizard: `tests/test_skill.py` compares the two.
+
+`infra/server.py` creates, sets up and tests a server from a config in `private/`. Do not change a server by hand: change the code and run it again. Run `plan` and `check` freely, but ask before `apply`, `setup`, `start` and `stop`. Never make a test in `infra/scripts/check.sh` weaker to get it to pass.
+
+`infra/wake.py` wakes a server when Rex opens. Run its `plan` freely, but ask before every other command. Never print the secret, and never give the function more rights than starting that one server.
+
+## Tailscale
+
+Access rules and device approval live in `infra/tailnet.py`, with real addresses in `private/tailnet.json`. Do not edit them in the admin console. Run `plan` freely, but ask before `apply`. Never read, print or copy the key from the Keychain, and never loosen a rule or a test to make something work.
+
+## Code
+
+In `infra/`, `server.py`, `tailnet.py` and `wake.py` are the commands, and none imports another. `lib/` holds what they share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. Each has its own test file, and what tests share is in `tests/fakes.py`.
+
+Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
+
+```bash
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh .agents/skills/*/scripts/*.sh && uv run pytest
+```
+
+Tests never reach Tailscale, AWS or the Keychain.
+
+## Coding agents
+
+Rules and skills work with any coding agent. The rules are in this file, and `CLAUDE.md` only imports it. Skills are in `.agents/skills/`, and `.claude/skills/` links to them. Name no agent in them, unless the text is about the one that runs on the server.

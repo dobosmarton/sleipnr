@@ -53,15 +53,17 @@ There are no backups yet, so push your work.
 
 **[The setup guide](infra/README.md)** covers the first setup, every command, the config files and common problems.
 
+**A coding agent can guide you.** Open this folder in it and ask for the `sleipnr-setup` skill: `/sleipnr-setup` in Claude Code, `$sleipnr-setup` in Codex. If your agent doesn't know skills, ask it to follow [this file](.agents/skills/sleipnr-setup/SKILL.md). It tells you what comes next and helps when a step stops. You still sign in and enter keys yourself.
+
 ## Work on the code
 
 You need [uv](https://docs.astral.sh/uv/). It installs everything else.
 
 ```bash
 uv sync
-uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck infra/scripts/*.sh && uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh .agents/skills/*/scripts/*.sh && uv run pytest
 ```
 
 The tests run offline. They never reach AWS, Tailscale or a server.
 
-This repository is public. Real names, addresses and account numbers belong in `private/`, which git ignores. The project rules are in [`CLAUDE.md`](CLAUDE.md).
+This repository is public. Real names, addresses and account numbers belong in `private/`, which git ignores. The project rules are in [`AGENTS.md`](AGENTS.md).
