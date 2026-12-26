@@ -19,14 +19,12 @@ check() {
 
 # sudo opens a real login session, which is what makes a project's files private.
 as() { sudo -H -u "$1" -- "${@:2}"; }
-# Asks the project's own service manager.
-service_is() {
-  as "$1" env XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" systemctl --user "is-$2" rex.service
-}
+# For commands that talk to the project's own Rex or service manager.
+in_session() { as "$1" env XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" "${@:2}"; }
+service_is() { in_session "$1" systemctl --user "is-$2" rex.service; }
 only_owner_may_connect() {
   local pid options
-  pid=$(as "$1" env XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" \
-    systemctl --user show -p MainPID --value rex.service)
+  pid=$(in_session "$1" systemctl --user show -p MainPID --value rex.service)
   options=$(tr '\0' ' ' < "/proc/$pid/cmdline") &&
     [[ $options == *" --tailscale "* && $options != *allow* && $options != *tag* ]]
 }
@@ -40,6 +38,29 @@ connectors_off() {
   as "$1" python3 -c 'import json, pathlib, sys
 path = pathlib.Path.home() / ".claude/settings.json"
 sys.exit(json.loads(path.read_text())["disableClaudeAiConnectors"] is not True)'
+}
+
+connected_apps() {
+  in_session "$1" rex client ls --json | python3 -c 'import json, sys
+for client in json.load(sys.stdin)["clients"]:
+    if client["info"]["kind"] == "app":
+        label = " ".join(client["info"].get("label", "An app").split())
+        print(client["client_id"], client["connection_state"], label)'
+}
+# An agent could otherwise use the Rex app on your Mac or phone, for example to open a web address
+# or to paste your clipboard. If an app does accept this action, it scrolls by no lines at all.
+check_apps() {
+  local project=$1 apps id state label answer
+  apps=$(connected_apps "$project") || { check "$project's connected apps can be listed" false; return; }
+  while read -r id state label; do
+    [ -n "$id" ] || continue
+    if [ "$state" != connected ]; then
+      echo "info  $label is not connected, so its Remote Control setting was not tested"
+      continue
+    fi
+    answer=$(in_session "$project" timeout 15 rex -C "$id" "do" client.scroll.lines count=0 2>&1)
+    check "$project can't control Rex on $label" grep -q "not accepting actions" <<< "$answer"
+  done <<< "$apps"
 }
 
 first_setup_done() { [ "$(cloud-init status)" = 'status: done' ]; }
@@ -102,9 +123,11 @@ main() {
     check "$project has no admin rights" refused "$project" sudo -n true
     check "$project can't open the admin's files" refused "$project" ls /home/ubuntu
     check "$project loads no claude.ai connectors" connectors_off "$project"
+    check "$project's Claude reports to Rex" grep -q 'rex .*--agent claude' "/home/$project/.claude/settings.json"
     check "$project's Rex runs" service_is "$project" active
     check "$project's Rex starts at boot" service_is "$project" enabled
     check "$project's Rex admits only its owner" only_owner_may_connect "$project"
+    check_apps "$project"
     for other in "$@"; do
       [ "$other" = "$project" ] || check "$project can't open $other's files" refused "$project" ls "/home/$other"
     done

@@ -27,9 +27,10 @@ install_software() {
   add_source rex E28636AC71905C6DDE40C1EDFAA6B80F641307A7 \
     https://pkgs.superlogical.com/rex/keys/rex.asc \
     "https://pkgs.superlogical.com/rex/apt stable main"
+  # The "stable" channel is about a week behind, so it can lack the newest models.
   add_source claude-code 31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE \
     https://downloads.claude.ai/keys/claude-code.asc \
-    "https://downloads.claude.ai/claude-code/apt/stable stable main"
+    "https://downloads.claude.ai/claude-code/apt/latest latest main"
 
   # Ubuntu has an unrelated package that is also called rex. This keeps it out.
   cat > /etc/apt/preferences.d/rex << 'PIN'
@@ -86,6 +87,8 @@ settings = json.loads(path.read_text()) if path.exists() else {}
 if settings.get("disableClaudeAiConnectors") is not True:
     path.write_text(json.dumps({**settings, "disableClaudeAiConnectors": True}, indent=2) + "\n")
 PYTHON
+  # Lets Rex show what Claude is doing, and bring a conversation back after the server paused.
+  REX_AUTOSTART=0 rex skill setup --agent claude
   if ! grep -qs sleipnr/claude.env .bashrc; then
     cat >> .bashrc << 'BASHRC'
 

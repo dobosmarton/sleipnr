@@ -93,7 +93,20 @@ During `connect`, sign in and approve again, once per project. A project's devic
 
 The first `setup`, `connect` or `check` of the day asks you to confirm your Tailscale sign-in in the browser. That confirmation lasts 12 hours.
 
-**Not automated yet:** logging the agent in.
+### Connect the Rex apps
+
+1. **Turn Remote Control off in each app first**, under **Settings > General > Client Info** on the Mac. Otherwise an agent on the server could use the app, for example to open a web address or paste your clipboard. `check` tests this for every app that is connected at that moment.
+2. On the Mac, choose **Add Remote Host…** and enter `https://dev1-p1.YOUR-TAILNET.ts.net`.
+
+### Log the agent in
+
+Do this once per project, in a normal terminal and not in a Rex one: Rex saves what its terminals show, and the token appears on the screen. Connect with `ssh p1@dev1` and run `claude setup-token`. Open the link it prints, sign in, and copy the token. This command then asks for it, without showing it:
+
+```bash
+read -rsp 'Token: ' T && (umask 077; printf 'export CLAUDE_CODE_OAUTH_TOKEN=%s\n' "$T" > ~/.config/sleipnr/claude.env); unset T; clear
+```
+
+Close the terminal window afterwards. The token lasts a year.
 
 ## Daily use
 
@@ -113,12 +126,12 @@ The first `setup`, `connect` or `check` of the day asks you to confirm your Tail
 
 Each command takes the config file as its second argument, and can be run again at any time.
 
-**The server pauses itself** after 60 minutes without work. Work means that a terminal had input or output, or that the projects used more than 10% of one processor core. Files stay, but running programs are closed. Starting it again took 23 to 24 seconds in our tests, and the projects were back on the tailnet without a new sign-in. To keep the server on while something runs quietly, connect as `ubuntu` and run `sudo touch /etc/sleipnr/keep-on`. Delete that file afterwards. `check` fails while it exists.
+**The server pauses itself** after 60 minutes without work. Work means that a terminal had input or output, or that the projects used more than 10% of one processor core. Files stay, but running programs are closed. Starting it again took 17 to 24 seconds in our tests, and the projects were back on the tailnet without a new sign-in. Rex then reopens its tabs, and Claude Code comes back in the same conversation. Other programs, such as a dev server, have to be started again. To keep the server on while something runs quietly, connect as `ubuntu` and run `sudo touch /etc/sleipnr/keep-on`. Delete that file afterwards. `check` fails while it exists.
 
 ## Change something
 
 - **Add a project:** add `p2` to `projects` in both config files and run `server.py setup` and `connect`. Put the address in `private/tailnet.json`, then run `tailnet.py apply` and `server.py check`. Use these neutral names, because device names can end up in public certificate logs.
-- **Upgrade Rex and Claude Code:** run `setup`. It always installs the newest release of both. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
+- **Upgrade Rex and Claude Code:** run `setup`. It always installs the newest release of both. Claude Code comes from the `latest` channel, because `stable` is about a week behind and can lack the newest models. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
 - **Get a larger or smaller server:** change `instance_type`, then run `plan` and `apply`. AWS restarts the server.
 - **Change the first-boot script** in [`server.yaml`](server.yaml): it runs once, so only new servers get the change. Applying it to an existing server still restarts that server.
 - **Never change `image` or `disk_gib` of an existing server.** AWS would replace the server and wipe its disk. `plan` warns about this, and the stack policy makes AWS refuse it.
@@ -189,7 +202,8 @@ Both hold real values, so they stay in `private/`. That folder isn't in git: kee
 - **Known sources.** Rex and Claude Code come from their makers' signed package sources. `setup` stops if a signing key isn't the one written in the script.
 - **Known server.** SSH only accepts the host keys that Tailscale reports for the server.
 - **Sign-in links stay private.** They open in the browser and are never printed.
-- **Tests that can't run count as failed.**
+- **Your devices stay yours.** `check` fails if a project can control a connected Rex app.
+- **Tests that can't run count as failed.** The one exception is a Rex app that isn't connected: `check` can't test it, and says so if Rex still lists it.
 
 ## When something goes wrong
 
