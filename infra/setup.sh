@@ -2,7 +2,7 @@
 # Installs the software and the project accounts. infra/server.py runs it on the server as root.
 # It can run again at any time: it upgrades the software and only changes what differs.
 #
-#   setup.sh p1 p2
+#   setup.sh dev1 p1 p2
 set -euo pipefail
 umask 022
 export DEBIAN_FRONTEND=noninteractive
@@ -48,6 +48,29 @@ PIN
   dpkg-query -W -f 'Installed: ${Package} ${Version}\n' rex claude-code
 }
 
+# One file for all projects. %u is the account, so p1's Rex is called dev1-p1 on the tailnet.
+# Only the device's owner may connect. Never add an option that lets in anyone else.
+configure_rex() {
+  local server=$1 folder=/etc/systemd/user/rex.service.d
+  mkdir -p "$folder"
+  cat > "$folder/sleipnr.conf" << CONF
+[Service]
+UMask=0077
+ExecStart=
+ExecStart=/usr/bin/rex server run --log-format text --tailscale --tailscale-hostname $server-%u
+CONF
+}
+
+# Rex's own "server install" starts it only when somebody connects on the server itself. Starting
+# the service at boot as well keeps the project reachable after a pause. A Rex that already runs is
+# left alone, because a restart closes its programs. It gets new settings after the next pause.
+start_rex() {
+  local project=$1
+  sudo -H -u "$project" XDG_RUNTIME_DIR="/run/user/$(id -u "$project")" bash -euo pipefail -c '
+    systemctl --user daemon-reload
+    systemctl --user -q enable --now rex.socket rex.service'
+}
+
 # Runs as the project's account, so everything it makes belongs to that account.
 prepare_home() {
   umask 077
@@ -78,17 +101,20 @@ add_project() {
   id "$project" > /dev/null 2>&1 || sleipnr-add-project "$project"
   runuser -u "$project" -- env HOME="/home/$project" \
     bash -euo pipefail -c "$(declare -f prepare_home); prepare_home"
+  start_rex "$project"
   echo "Project account $project is ready."
 }
 
 main() {
-  local project
+  local server=$1 project
+  shift
   work=/var/lib/sleipnr/setup
   install -d -m 0700 "$work"
   export GNUPGHOME=$work
 
   cloud-init status --wait > /dev/null
   install_software
+  configure_rex "$server"
   for project in "$@"; do add_project "$project"; done
 }
 

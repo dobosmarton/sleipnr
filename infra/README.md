@@ -76,18 +76,24 @@ aws ssm get-parameter --profile sleipnr-deploy --region eu-north-1 --query Param
 Then run these in order. **AWS charges start with `apply`.**
 
 ```bash
-uv run infra/server.py plan  private/dev1.json   # shows what AWS would create
-uv run infra/server.py apply private/dev1.json   # creates it
-uv run infra/server.py join  private/dev1.json   # opens the server's Tailscale sign-in page
-uv run infra/server.py setup private/dev1.json   # installs the newest software, makes the accounts
-uv run infra/server.py check private/dev1.json   # tests that it is complete and closed
+uv run infra/server.py plan    private/dev1.json     # shows what AWS would create
+uv run infra/server.py apply   private/dev1.json     # creates it
+uv run infra/server.py join    private/dev1.json     # opens the server's Tailscale sign-in page
+uv run infra/server.py setup   private/dev1.json     # installs the newest software, makes the accounts, starts Rex
+uv run infra/server.py connect private/dev1.json     # opens the sign-in page of each project's Rex
+# Put the addresses that connect prints in private/tailnet.json. Then:
+uv run infra/tailnet.py plan   private/tailnet.json  # shows the new rule for each project
+uv run infra/tailnet.py apply  private/tailnet.json  # lets your Mac and phone reach the projects
+uv run infra/server.py check   private/dev1.json     # tests that everything is complete and closed
 ```
 
 During `join`, sign in on the page that opens. Then approve the server on the [Machines page](https://login.tailscale.com/admin/machines), but only if it shows `tag:server`. Do this soon after `apply`: a server that hasn't joined doesn't switch itself off.
 
-The first `setup` or `check` of the day asks you to confirm your Tailscale sign-in in the browser. That confirmation lasts 12 hours.
+During `connect`, sign in and approve again, once per project. A project's device is called `dev1-p1` and must show **you** as its owner and **no tag**, because Rex lets in only its owner. Rex then requests an HTTPS certificate, which took about half a minute in our test.
 
-**Not automated yet:** logging the agent in, and starting Rex for each project.
+The first `setup`, `connect` or `check` of the day asks you to confirm your Tailscale sign-in in the browser. That confirmation lasts 12 hours.
+
+**Not automated yet:** logging the agent in.
 
 ## Daily use
 
@@ -96,8 +102,9 @@ The first `setup` or `check` of the day asks you to confirm your Tailscale sign-
 | `server.py plan` | Shows what AWS would change | No. It makes a draft in AWS and deletes it again |
 | `server.py apply` | Creates or updates the server | Yes, and AWS charges for it |
 | `server.py join` | Connects a new server to the tailnet | Yes, once |
-| `server.py setup` | Installs or upgrades the software and adds missing project accounts | Yes |
-| `server.py check` | Tests the firewall, the network, the accounts and the software, and shows available updates | No |
+| `server.py setup` | Installs or upgrades the software, adds missing project accounts and starts Rex for each | Yes |
+| `server.py connect` | Connects each project's Rex to the tailnet and prints its address. Skips projects that are already online | Yes, once per project |
+| `server.py check` | Tests the firewall, the network, the accounts, the software and the connection to each project, and shows available updates | No |
 | `server.py start` | Starts a paused server | Yes, and AWS charges for it |
 | `server.py stop` | Pauses the server and closes everything that runs on it | Yes |
 | `tailnet.py show` | Prints the network rules, without using the key | No |
@@ -106,12 +113,12 @@ The first `setup` or `check` of the day asks you to confirm your Tailscale sign-
 
 Each command takes the config file as its second argument, and can be run again at any time.
 
-**The server pauses itself** after 60 minutes without work. Work means that a terminal had input or output, or that the projects used more than 10% of one processor core. Files stay, but running programs are closed. Starting it again took 24 seconds in our test. To keep the server on while something runs quietly, connect as `ubuntu` and run `sudo touch /etc/sleipnr/keep-on`. Delete that file afterwards. `check` fails while it exists.
+**The server pauses itself** after 60 minutes without work. Work means that a terminal had input or output, or that the projects used more than 10% of one processor core. Files stay, but running programs are closed. Starting it again took 23 to 24 seconds in our tests, and the projects were back on the tailnet without a new sign-in. To keep the server on while something runs quietly, connect as `ubuntu` and run `sudo touch /etc/sleipnr/keep-on`. Delete that file afterwards. `check` fails while it exists.
 
 ## Change something
 
-- **Add a project:** add `p2` to `projects` in both config files, then run `server.py setup` and `tailnet.py apply`. Use these neutral names, because device names can end up in public certificate logs.
-- **Upgrade Rex and Claude Code:** run `setup`. It always installs the newest release of both. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
+- **Add a project:** add `p2` to `projects` in both config files and run `server.py setup` and `connect`. Put the address in `private/tailnet.json`, then run `tailnet.py apply` and `server.py check`. Use these neutral names, because device names can end up in public certificate logs.
+- **Upgrade Rex and Claude Code:** run `setup`. It always installs the newest release of both. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
 - **Get a larger or smaller server:** change `instance_type`, then run `plan` and `apply`. AWS restarts the server.
 - **Change the first-boot script** in [`server.yaml`](server.yaml): it runs once, so only new servers get the change. Applying it to an existing server still restarts that server.
 - **Never change `image` or `disk_gib` of an existing server.** AWS would replace the server and wipe its disk. `plan` warns about this, and the stack policy makes AWS refuse it.
@@ -158,7 +165,7 @@ Both hold real values, so they stay in `private/`. That folder isn't in git: kee
 | `keychain` | Name of the Tailscale key in the macOS Keychain |
 | `login` | Your Tailscale login |
 | `mac`, `phone` | Their Tailscale addresses, which start with `100.` |
-| `projects` | Address of each project's Rex device. Leave it empty until that device exists |
+| `projects` | Address of each project's Rex device. Leave it empty until `server.py connect` prints it |
 
 ## What each file does
 
@@ -193,6 +200,8 @@ Both hold real values, so they stay in `private/`. That folder isn't in git: kee
 | `The rules changed since they were read` | Someone else edited them. Run `plan` again and read it before `apply` |
 | `is paused or offline. Run start first.` | Run `start`. If AWS refuses, check the spend limit |
 | `The tailnet has a dev1 that is offline` | An old server with this name is still listed. If you removed that server, delete its device on the Machines page |
+| `dev1-p1 is not on the tailnet. Run connect.` | Run `connect`. This happens if the server paused before the sign-in was finished, because waiting for a sign-in doesn't count as work |
+| `this Mac must reach port 443 of dev1-p1` | Its address in `private/tailnet.json` is missing or old, or the rules weren't applied |
 | No sign-in link appears during `join` | The first-boot script failed. Read it with `aws ec2 get-console-output`. There is no other way in, so fix [`server.yaml`](server.yaml), remove the server and create it again |
 | `The signing key of ... changed` | Don't work around it. Check on the maker's site whether they announced a new key |
 | The server never pauses | Connect as `ubuntu` and run `journalctl -u sleipnr-idle`. Look for a `keep-on` file or an open terminal |

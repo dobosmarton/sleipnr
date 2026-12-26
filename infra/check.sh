@@ -19,6 +19,17 @@ check() {
 
 # sudo opens a real login session, which is what makes a project's files private.
 as() { sudo -H -u "$1" -- "${@:2}"; }
+# Asks the project's own service manager.
+service_is() {
+  as "$1" env XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" systemctl --user "is-$2" rex.service
+}
+only_owner_may_connect() {
+  local pid options
+  pid=$(as "$1" env XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" \
+    systemctl --user show -p MainPID --value rex.service)
+  options=$(tr '\0' ' ' < "/proc/$pid/cmdline") &&
+    [[ $options == *" --tailscale "* && $options != *allow* && $options != *tag* ]]
+}
 # The first command proves that the account works, so a missing account doesn't look like a refusal.
 refused() { as "$1" true && ! as "$@"; }
 inactive() { [ "$(systemctl is-active "$1")" = inactive ]; }
@@ -91,6 +102,9 @@ main() {
     check "$project has no admin rights" refused "$project" sudo -n true
     check "$project can't open the admin's files" refused "$project" ls /home/ubuntu
     check "$project loads no claude.ai connectors" connectors_off "$project"
+    check "$project's Rex runs" service_is "$project" active
+    check "$project's Rex starts at boot" service_is "$project" enabled
+    check "$project's Rex admits only its owner" only_owner_may_connect "$project"
     for other in "$@"; do
       [ "$other" = "$project" ] || check "$project can't open $other's files" refused "$project" ls "/home/$other"
     done

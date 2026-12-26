@@ -71,11 +71,12 @@ class FakeAws:
         return json.dumps({"Stacks": [stack]})
 
 
-def device(name: str, tags: list[str], online: bool = True) -> Device:
+def device(name: str, tags: list[str], online: bool = True, owner: int = 1) -> Device:
     return Device(
         DNSName=f"{name}.example.ts.net.",
         TailscaleIPs=["100.64.0.9"],
         Online=online,
+        UserID=owner,
         Tags=tags,
         sshHostKeys=["ssh-ed25519 AAAA"],
     )
@@ -162,7 +163,54 @@ class TestApply:
 class TestTailnet:
     def test_a_device_without_the_tag_is_refused(self) -> None:
         with pytest.raises(ServerError, match="does not have the tag"):
-            server.find_device(tailnet_with(device("dev1", [])), "dev1")
+            server.find_server(tailnet_with(device("dev1", [])), "dev1")
+
+    @pytest.mark.parametrize(
+        "stranger",
+        [device("dev1-p1", [], owner=2), device("dev1-p1", ["tag:server"])],
+        ids=["someone else's", "tagged"],
+    )
+    def test_a_project_that_is_not_yours_is_refused(self, stranger: Device) -> None:
+        with pytest.raises(ServerError, match="does not belong to you"):
+            server.find_project(tailnet_with(stranger), "dev1-p1")
+
+    def test_a_connected_project_needs_no_sign_in(
+        self, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        ready = tailnet_with(device("dev1", ["tag:server"]), device("dev1-p1", []))
+        monkeypatch.setattr(server, "read_tailnet", lambda: ready)
+        server.connect(DEV1)
+        assert '"p1": "100.64.0.9"' in capsys.readouterr().out
+
+    def test_a_server_that_pauses_during_a_sign_in_is_reported(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        paused = device("dev1", ["tag:server"], online=False)
+        signed_in = tailnet_with(paused, device("dev1-p1", []))
+        monkeypatch.setattr(server, "read_tailnet", lambda: signed_in)
+        with pytest.raises(ServerError, match="paused"):
+            server.connect(DEV1)
+
+    @pytest.mark.parametrize(
+        ("others", "open_ports", "problem"),
+        [
+            ([], {443}, "Run connect"),
+            ([device("dev1-p1", [], online=False)], {443}, "Run connect"),
+            ([device("dev1-p1", [])], set(), "must reach"),
+            ([device("dev1-p1", [])], {443, 22}, "must reach"),
+        ],
+        ids=["missing", "offline", "blocked", "too open"],
+    )
+    def test_a_project_that_does_not_work_fails_the_check(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        others: list[Device],
+        open_ports: set[int],
+        problem: str,
+    ) -> None:
+        monkeypatch.setattr(server, "is_open", lambda _, port: port in open_ports)
+        with pytest.raises(ServerError, match=problem):
+            server.check_project(tailnet_with(*others), "dev1-p1")
 
     def test_a_paused_server_is_reported(self) -> None:
         paused = tailnet_with(device("dev1", ["tag:server"], online=False))
@@ -191,7 +239,8 @@ class TestOutput:
     ) -> None:
         opened: list[str] = []
         monkeypatch.setattr(server, "open_link", opened.append)
-        server.show_output([f"# To authenticate, visit: {LINK}\n", "ok    test\n"])
+        lines = [f"# To authenticate, visit: {LINK}\n", "ok    test\n"]
+        server.show_output(lines, server.print_line)
         printed = capsys.readouterr().out
         assert opened == [LINK]
         assert LINK not in printed
@@ -202,7 +251,7 @@ class TestOutput:
     ) -> None:
         opened: list[str] = []
         monkeypatch.setattr(server, "open_link", opened.append)
-        server.show_output(["ok    test\n", f"# visit: {LINK}\n"])
+        server.show_output(["ok    test\n", f"# visit: {LINK}\n"], server.print_line)
         assert opened == []
 
     def test_errors_hide_the_account_number(

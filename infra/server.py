@@ -4,11 +4,13 @@
   uv run infra/server.py apply private/dev1.json   create or update the server; AWS charges for it
   uv run infra/server.py join  private/dev1.json   open the server's Tailscale sign-in page
   uv run infra/server.py setup private/dev1.json   install or upgrade the software, make the accounts
+  uv run infra/server.py connect private/dev1.json put each project's Rex on the tailnet
   uv run infra/server.py check private/dev1.json   test that the server is complete and closed
   uv run infra/server.py stop  private/dev1.json   pause it; this closes everything that runs
   uv run infra/server.py start private/dev1.json   start it again
 
-For a new server, run apply, join, setup and check in this order. Each can be repeated.
+For a new server, run apply, join, setup, connect and check in this order. Each can be repeated.
+connect prints what to do in the tailnet config before check can pass.
 Removing a server deletes all work on it, so that is not a command here.
 The full guide is in infra/README.md.
 """
@@ -30,6 +32,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 INFRA: Final = Path(__file__).parent
 SERVER_TAG: Final = "tag:server"
+MACHINES: Final = "https://login.tailscale.com/admin/machines"
+REX_STATUS: Final = """
+sudo -H -u "$1" XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" rex server status --json
+"""
 SIGN_IN_LINK: Final = re.compile(r"https://login\.tailscale\.com/a/[A-Za-z0-9]+")
 NO_CHANGES: Final = re.compile(r"didn't contain changes|No updates are to be performed")
 ACCOUNT_NUMBER: Final = re.compile(r"(?<!\d)\d{12}(?!\d)")
@@ -279,6 +285,7 @@ class Device(BaseModel):
     dns_name: str = Field(alias="DNSName")
     addresses: list[str] = Field(alias="TailscaleIPs")
     online: bool = Field(alias="Online")
+    owner: int = Field(alias="UserID")
     tags: list[str] = Field(alias="Tags", default=[])
     host_keys: list[str] = Field(alias="sshHostKeys", default=[])
 
@@ -289,6 +296,14 @@ class Device(BaseModel):
     @property
     def address(self) -> str:
         return self.addresses[0]
+
+
+class RexTailscale(BaseModel):
+    sign_in_link: str | None = Field(alias="auth_url", default=None)
+
+
+class RexStatus(BaseModel):
+    tailscale: RexTailscale
 
 
 class Tailnet(BaseModel):
@@ -306,19 +321,28 @@ def read_tailnet() -> Tailnet:
 
 
 def find_device(tailnet: Tailnet, name: str) -> Device | None:
+    devices = (tailnet.others or {}).values()
+    return next((device for device in devices if device.name == name), None)
+
+
+def find_server(tailnet: Tailnet, name: str) -> Device | None:
     """The device must have the server's tag: the access rules apply to the tag."""
-    found = [
-        device for device in (tailnet.others or {}).values() if device.name == name
-    ]
-    if not found:
-        return None
-    if SERVER_TAG not in found[0].tags:
+    device = find_device(tailnet, name)
+    if device and SERVER_TAG not in device.tags:
         raise ServerError(f"{name} does not have the tag {SERVER_TAG}. Do not use it.")
-    return found[0]
+    return device
+
+
+def find_project(tailnet: Tailnet, name: str) -> Device | None:
+    """The device must be yours: Rex lets in its owner, and nobody else."""
+    device = find_device(tailnet, name)
+    if device and (device.tags or device.owner != tailnet.this_mac.owner):
+        raise ServerError(f"{name} does not belong to you. Remove it on {MACHINES}")
+    return device
 
 
 def online_device(tailnet: Tailnet, name: str) -> Device:
-    device = find_device(tailnet, name)
+    device = find_server(tailnet, name)
     if device is None:
         raise ServerError(f"{name} is not on the tailnet. Run join first.")
     if not device.online:
@@ -333,7 +357,7 @@ def open_link(link: str) -> None:
 
 def join(aws: RunAws, server: Server) -> None:
     """Find the sign-in link a new server prints at first boot, and wait for approval."""
-    device = find_device(read_tailnet(), server.name)
+    device = find_server(read_tailnet(), server.name)
     if device and device.online:
         print(f"{server.name} is already on the tailnet.")
         return
@@ -352,12 +376,9 @@ def join(aws: RunAws, server: Server) -> None:
     open_link(wait_for("the server's sign-in link", newest_link))
     print(
         f"Sign in on the page that opened. Then approve {server.name} on "
-        f"https://login.tailscale.com/admin/machines, if it shows {SERVER_TAG}."
+        f"{MACHINES}, if it shows {SERVER_TAG}."
     )
-    wait_for(
-        "your approval",
-        lambda: find_device(read_tailnet(), server.name),
-    )
+    wait_for("your approval", lambda: find_server(read_tailnet(), server.name))
     print(f"{server.name} is on the tailnet.")
 
 
@@ -378,8 +399,8 @@ def ssh_command(device: Device, known_hosts: Path, command: Sequence[str]) -> li
     ]
 
 
-def show_output(lines: Iterable[str]) -> None:
-    """Print what the server says, but open Tailscale's sign-in link instead.
+def show_output(lines: Iterable[str], show: Callable[[str], None]) -> None:
+    """Pass on what the server says, but open Tailscale's sign-in link instead.
 
     Tailscale's own lines start with "# " and come first. A link in any later line is
     only text from the server, and is never opened.
@@ -388,31 +409,42 @@ def show_output(lines: Iterable[str]) -> None:
     for line in lines:
         signing_in = signing_in and line.startswith("# ")
         if not signing_in:
-            print(line, end="", flush=True)
+            show(line)
         elif link := SIGN_IN_LINK.search(line):
             open_link(link[0])
             print("Confirm the sign-in on the page that opened.", flush=True)
 
 
-def run_on_server(device: Device, script: str, arguments: Sequence[str]) -> bool:
-    """Run a script from this folder on the server, as root. True if it succeeded."""
-    with (
-        tempfile.TemporaryDirectory() as folder,
-        (INFRA / script).open() as source,
-    ):
+def print_line(line: str) -> None:
+    print(line, end="", flush=True)
+
+
+def run_on_server(
+    device: Device,
+    script: str,
+    arguments: Sequence[str],
+    show: Callable[[str], None] = print_line,
+) -> bool:
+    """Run a shell script on the server, as root. True if it succeeded."""
+    with tempfile.TemporaryDirectory() as folder:
         known_hosts = Path(folder) / "known_hosts"
         known_hosts.write_text(
             "".join(f"{device.address} {key}\n" for key in device.host_keys)
         )
+        source = Path(folder) / "script"
+        source.write_text(script)
         command = ["sudo", "bash", "-s", "--", *arguments]
-        with subprocess.Popen(
-            ssh_command(device, known_hosts, command),
-            stdin=source,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-        ) as process:
-            show_output(process.stdout or [])
+        with (
+            source.open() as script_input,
+            subprocess.Popen(
+                ssh_command(device, known_hosts, command),
+                stdin=script_input,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+            ) as process,
+        ):
+            show_output(process.stdout or [], show)
         return process.returncode == 0
 
 
@@ -424,11 +456,68 @@ def is_open(address: str, port: int) -> bool:
         return False
 
 
+def read_script(name: str) -> str:
+    return (INFRA / name).read_text()
+
+
 def set_up(server: Server) -> None:
     """Run setup.sh on the server."""
     device = online_device(read_tailnet(), server.name)
-    if not run_on_server(device, "setup.sh", server.projects):
+    arguments = [server.name, *server.projects]
+    if not run_on_server(device, read_script("setup.sh"), arguments):
         raise ServerError("The setup did not finish. You can run it again.")
+
+
+def rex_sign_in_link(host: Device, project: str) -> str | None:
+    lines: list[str] = []
+    if not run_on_server(host, REX_STATUS, [project], lines.append):
+        raise ServerError(f"Rex does not run for {project}. Run setup first.")
+    return parse(RexStatus, "".join(lines)).tailscale.sign_in_link
+
+
+def connect_project(server: Server, project: str) -> Device:
+    name = f"{server.name}-{project}"
+
+    def online_project() -> Device | None:
+        tailnet = read_tailnet()
+        # A server that paused in the meantime never receives the sign-in.
+        online_device(tailnet, server.name)
+        device = find_project(tailnet, name)
+        return device if device and device.online else None
+
+    if device := online_project():
+        return device
+    host = online_device(read_tailnet(), server.name)
+    open_link(
+        wait_for(f"{name}'s sign-in link", lambda: rex_sign_in_link(host, project))
+    )
+    print(
+        f"Sign in on the page that opened. Then approve {name} on {MACHINES}, "
+        "if it shows you as its owner and has no tag."
+    )
+    return wait_for(f"your approval and {name} to be online", online_project)
+
+
+def connect(server: Server) -> None:
+    """Sign in each project's Rex, and say which address the access rules need."""
+    for project in server.projects:
+        device = connect_project(server, project)
+        print(f'{device.name} is on the tailnet: "{project}": "{device.address}"')
+    print(
+        "Put the addresses in your tailnet config, then run tailnet.py plan and apply."
+    )
+
+
+def check_project(tailnet: Tailnet, name: str) -> None:
+    device = find_project(tailnet, name)
+    if device is None or not device.online:
+        raise ServerError(f"FAIL  {name} is not on the tailnet. Run connect.")
+    if not is_open(device.address, 443) or is_open(device.address, 22):
+        raise ServerError(
+            f"FAIL  this Mac must reach port 443 of {name} and not 22. "
+            "Is its address in your tailnet config, and did you apply it?"
+        )
+    print(f"ok    this Mac reaches {name}, and only its Rex")
 
 
 def check(aws: RunAws, server: Server) -> None:
@@ -443,8 +532,10 @@ def check(aws: RunAws, server: Server) -> None:
         raise ServerError("FAIL  this Mac must reach port 22 of the server and not 443")
     print("ok    this Mac reaches only the setup port")
     arguments = [tailnet.this_mac.address, *server.projects]
-    if not run_on_server(device, "check.sh", arguments):
+    if not run_on_server(device, read_script("check.sh"), arguments):
         raise ServerError("At least one test failed.")
+    for project in server.projects:
+        check_project(tailnet, f"{server.name}-{project}")
     print("All tests passed.")
 
 
@@ -454,7 +545,7 @@ def start(aws: RunAws, server: Server) -> None:
     aws(["ec2", "start-instances", "--instance-ids", instance])
 
     def back() -> Device | None:
-        device = find_device(read_tailnet(), server.name)
+        device = find_server(read_tailnet(), server.name)
         return device if device and is_open(device.address, 22) else None
 
     wait_for(f"{server.name} to come back", back)
@@ -489,7 +580,9 @@ def run(arguments: Sequence[str]) -> None:
             join(aws, server)
         case "setup":
             set_up(server)
-            print("Set up. Run check next.")
+            print("Set up. Run connect next, or check if all projects are connected.")
+        case "connect":
+            connect(server)
         case "check":
             check(aws, server)
         case "start":
