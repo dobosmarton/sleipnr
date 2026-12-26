@@ -12,12 +12,14 @@ The AWS account uses the new AWS experience. These rules are shortened from AWS'
 - Do not use CloudFormation StackSets, Lambda@Edge, cross-Region replication, multi-Region KMS keys or Route 53 cross-Region routing.
 - Not every AWS service is available. If one fails, run `aws freetier get-account-plan-state`, then check the [supported services](https://docs.aws.amazon.com/accounts/latest/reference/supported-services-sign-up-new.html) for that plan.
 - If something that worked suddenly returns "Access Denied", ask whether a spend limit has paused the project or is about to. AWS blocks starting servers about 7 days before the limit would be reached.
-- Use the limited `sleipnr-deploy` profile for server work, not the full sign-in. It and `sleipnr-build` come from `infra/access.yaml`; do not widen either role without asking.
+- Use the limited `sleipnr-deploy` profile for server work, not the full sign-in. It and `sleipnr-build` come from `infra/aws/access.yaml`; do not widen either role without asking.
 - Ask before creating anything that costs money, and after a failed attempt ask whether to keep or remove what was created.
 
 ## Servers
 
-`infra/server.py` creates, sets up and tests a server from a config in `private/`. Do not change a server by hand: change the code and run it again. Run `plan` and `check` freely, but ask before `apply`, `setup`, `start` and `stop`. Never make a test in `infra/check.sh` weaker to get it to pass.
+`infra/server.py` creates, sets up and tests a server from a config in `private/`. Do not change a server by hand: change the code and run it again. Run `plan` and `check` freely, but ask before `apply`, `setup`, `start` and `stop`. Never make a test in `infra/scripts/check.sh` weaker to get it to pass.
+
+`infra/wake.py` wakes a server when Rex opens. Run its `plan` freely, but ask before every other command. Never print the secret, and never give the function more rights than starting that one server.
 
 ## Tailscale
 
@@ -25,10 +27,12 @@ Access rules and device approval live in `infra/tailnet.py`, with real addresses
 
 ## Code
 
+In `infra/`, `server.py`, `tailnet.py` and `wake.py` are the commands, and none imports another. `lib/` holds what they share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. Each has its own test file, and what tests share is in `tests/fakes.py`.
+
 Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
 
 ```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck infra/*.sh && uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck infra/scripts/*.sh && uv run pytest
 ```
 
 Tests never reach Tailscale, AWS or the Keychain.

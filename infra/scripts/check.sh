@@ -101,6 +101,7 @@ main() {
   check "the first setup finished" first_setup_done
   check "the idle check runs" idle_check_works
   check "the server pauses after 60 idle minutes" grep -qx IDLE_MINUTES=60 /etc/sleipnr/idle.conf
+  check "a start that nobody uses ends after 15 minutes" grep -qx UNUSED_MINUTES=15 /etc/sleipnr/idle.conf
   check "nothing keeps the server on" test ! -e /etc/sleipnr/keep-on
   for unit in ssh.socket ssh.service; do check "ordinary SSH is off ($unit)" inactive "$unit"; done
   check "only Tailscale accepts connections" only_tailscale_listens

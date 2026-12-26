@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Sleipnr - a web address that starts one paused server
+
+# infra/wake.py deploys this with your full sign-in, because it creates a role.
+# Its stack is not called sleipnr-*, so the deploy role can't change it.
+
+Parameters:
+  Name:
+    Type: String
+    AllowedPattern: "[a-z][a-z0-9-]{0,30}"
+  InstanceId:
+    Type: String
+    AllowedPattern: "i-[0-9a-f]{8,17}"
+  SecretHash:
+    Type: String
+    AllowedPattern: "[0-9a-f]{64}"
+    Description: SHA-256 of the secret. The secret itself never reaches AWS storage.
+  Code:
+    Type: String
+    Description: The text of wake_function.py
+
+Resources:
+  Log:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: !Sub "/sleipnr/wake-${Name}"
+      RetentionInDays: 30
+
+  # The only thing this can do in AWS is start this one server.
+  FunctionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "wake-${Name}"
+      Description: !Sub "Lets the wake function start ${Name}, and nothing else"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: lambda.amazonaws.com }
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: start-one-server
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: ec2:StartInstances
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${InstanceId}"
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt Log.Arn
+
+  Function:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: !Sub "wake-${Name}"
+      Description: !Sub "Starts ${Name} for whoever knows the secret"
+      Runtime: python3.15
+      Architectures: [arm64]
+      Handler: index.handler
+      Code: { ZipFile: !Ref Code }
+      Role: !GetAtt FunctionRole.Arn
+      MemorySize: 256
+      Timeout: 70
+      LoggingConfig: { LogGroup: !Ref Log }
+      Environment:
+        Variables:
+          SERVER_NAME: !Ref Name
+          INSTANCE_ID: !Ref InstanceId
+          SECRET_HASH: !Ref SecretHash
+
+  # Anyone can reach this address. The function refuses everyone who doesn't know the secret.
+  Address:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt Function.Arn
+      AuthType: NONE
+
+  AddressMayBeCalled:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt Function.Arn
+      Action: lambda:InvokeFunctionUrl
+      Principal: "*"
+      FunctionUrlAuthType: NONE
+
+  AddressMayRunTheFunction:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !GetAtt Function.Arn
+      Action: lambda:InvokeFunction
+      Principal: "*"
+      InvokedViaFunctionUrl: true
+
+Outputs:
+  Address:
+    Value: !GetAtt Address.FunctionUrl

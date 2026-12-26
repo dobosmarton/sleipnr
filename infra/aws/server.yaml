@@ -145,64 +145,12 @@ Resources:
           loginctl enable-linger "$name"
           SCRIPT
 
-          # Powers the server off after an hour without work, so AWS stops charging for it.
-          # Work means a terminal had input or output, or the accounts used the processor.
-          mkdir -p /etc/sleipnr
-          cat > /etc/sleipnr/idle.conf <<'SCRIPT'
-          IDLE_MINUTES=60
-          # Average use of one processor core, in percent, that counts as work.
-          CPU_PERCENT=10
-          SCRIPT
-          cat > /usr/local/sbin/sleipnr-idle <<'SCRIPT'
-          #!/bin/bash
-          set -euo pipefail
-          . /etc/sleipnr/idle.conf
-          state=/run/sleipnr-idle
-          now=$(cut -d. -f1 /proc/uptime)
-          used=$(awk '$1 == "usage_usec" { print $2 }' /sys/fs/cgroup/user.slice/cpu.stat)
-          last_seen=$now last_used=$used last_busy=$now
-          [ ! -f "$state" ] || read -r last_seen last_used last_busy < "$state"
-
-          cpu=0
-          seconds=$((now - last_seen))
-          [ "$seconds" -le 0 ] || cpu=$(((used - last_used) / (seconds * 10000)))
-          terminal=$(find /dev/pts -name '[0-9]*' \( -mmin -6 -o -amin -6 \) -print -quit)
-
-          if [ -e /etc/sleipnr/keep-on ] || [ -n "$terminal" ] || [ "$cpu" -ge "$CPU_PERCENT" ]; then
-            last_busy=$now
-          fi
-          echo "$now $used $last_busy" > "$state"
-          if [ $((now - last_busy)) -ge $((IDLE_MINUTES * 60)) ]; then
-            echo "No work for $IDLE_MINUTES minutes, powering off."
-            systemctl poweroff
-          fi
-          SCRIPT
-          cat > /etc/systemd/system/sleipnr-idle.service <<'SCRIPT'
-          [Unit]
-          Description=Power off when no project is working
-          [Service]
-          Type=oneshot
-          ExecStart=/usr/local/sbin/sleipnr-idle
-          SCRIPT
-          cat > /etc/systemd/system/sleipnr-idle.timer <<'SCRIPT'
-          [Unit]
-          Description=Check every five minutes whether any project is working
-          [Timer]
-          OnBootSec=5min
-          OnUnitActiveSec=5min
-          [Install]
-          WantedBy=timers.target
-          SCRIPT
-          chmod 755 /usr/local/sbin/sleipnr-add-project /usr/local/sbin/sleipnr-idle
-          systemctl daemon-reload
+          chmod 755 /usr/local/sbin/sleipnr-add-project
 
           chmod 700 /home/ubuntu
           sleipnr-add-project p1
 
           tailscale up --ssh --hostname=${Name} --advertise-tags=tag:server > /dev/console 2>&1
-
-          # Only now: this script doesn't run again, so a power-off before the join would lock you out.
-          systemctl enable --now sleipnr-idle.timer
 
 Outputs:
   InstanceId:

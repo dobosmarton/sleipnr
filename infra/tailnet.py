@@ -12,7 +12,6 @@ import difflib
 import http.client
 import json
 import re
-import subprocess
 from collections.abc import Callable, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
@@ -21,7 +20,8 @@ from pathlib import Path
 from typing import Annotated, Final, Literal, NotRequired, Self, TypedDict
 from urllib.parse import urlencode
 
-from common import ConfigError, InfraError, exit_code, read_config
+from lib.common import ConfigError, InfraError, ProjectName, exit_code, read_config
+from lib.keychain import KeychainError, read_item
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -33,12 +33,7 @@ from pydantic import (
 )
 
 HOST: Final = "api.tailscale.com"
-SECURITY: Final = "/usr/bin/security"
 TAILSCALE_ADDRESSES: Final = IPv4Network("100.64.0.0/10")
-
-
-class KeychainError(InfraError):
-    pass
 
 
 class ApiError(InfraError):
@@ -60,7 +55,6 @@ def _check_address_or_empty(value: str) -> str:
 
 type DeviceAddress = Annotated[str, AfterValidator(_check_address)]
 type ProjectAddress = Annotated[str, AfterValidator(_check_address_or_empty)]
-type ProjectName = Annotated[str, Field(pattern=r"^p[1-9][0-9]*$")]
 
 
 class Config(BaseModel):
@@ -322,17 +316,12 @@ class Tailnet:
 
 
 def _read_keychain(service: str, *options: str) -> str:
-    found = subprocess.run(
-        [SECURITY, "find-generic-password", "-s", service, *options],
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    if found.returncode:
+    found = read_item(service, *options)
+    if found is None:
         raise KeychainError(
             f"The Keychain gave no key named {service}. See infra/README.md."
         )
-    return found.stdout
+    return found
 
 
 def connect(service: str, send: Send = send_https) -> Tailnet:

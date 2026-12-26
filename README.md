@@ -28,12 +28,12 @@ flowchart LR
 
 | Part | What it does |
 |---|---|
-| [AWS](infra/server.yaml) | One ARM server per client, in a network of its own that accepts no incoming traffic |
+| [AWS](infra/aws/server.yaml) | One ARM server per client, in a network of its own that accepts no incoming traffic |
 | [Tailscale](infra/tailnet.py) | The private network. Its rules decide which device may reach what |
 | [Rex](https://www.superlogical.com/rex/docs/linux/installation) | Shows the agent's sessions on the Mac and the phone. Each project runs its own |
 | [Claude Code](https://code.claude.com/docs/en/setup) | The agent. Each project logs in with its own token |
 
-The server switches itself off after 60 minutes without work, so you pay for the hours you use.
+The server switches itself off after 60 minutes without work, so you pay for the hours you use. Opening Rex on the phone or the Mac wakes it again.
 
 ## What is kept apart, and what isn't
 
@@ -59,7 +59,7 @@ You need [uv](https://docs.astral.sh/uv/). It installs everything else.
 
 ```bash
 uv sync
-uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck infra/*.sh && uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck infra/scripts/*.sh && uv run pytest
 ```
 
 The tests run offline. They never reach AWS, Tailscale or a server.

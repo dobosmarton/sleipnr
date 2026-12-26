@@ -49,6 +49,45 @@ PIN
   dpkg-query -W -f 'Installed: ${Package} ${Version}\n' rex claude-code
 }
 
+# server.py puts the text of idle.sh into IDLE_CHECK.
+install_idle_check() {
+  mkdir -p /etc/sleipnr
+  cat > /etc/sleipnr/idle.conf << 'CONF'
+IDLE_MINUTES=60
+# After a start that nobody used, for example to read an old conversation.
+UNUSED_MINUTES=15
+# Average use of one processor core, in percent, that counts as work.
+CPU_PERCENT=10
+CONF
+  printf '%s' "$IDLE_CHECK" > "$work/idle"
+  install -m 0755 "$work/idle" /usr/local/sbin/sleipnr-idle
+  cat > /etc/systemd/system/sleipnr-idle.service << 'UNIT'
+[Unit]
+Description=Power off when no project is working
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sleipnr-idle
+UNIT
+  cat > /etc/systemd/system/sleipnr-idle.timer << 'UNIT'
+[Unit]
+Description=Check every five minutes whether any project is working
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=1s
+[Install]
+WantedBy=timers.target
+UNIT
+  # A newer version of the check may not understand the old notes. The server counts as in use now.
+  if [ -f /run/sleipnr-idle ]; then
+    local uptime
+    uptime=$(cut -d. -f1 /proc/uptime)
+    echo "$uptime 0 $uptime yes" > /run/sleipnr-idle
+  fi
+  systemctl daemon-reload
+  systemctl enable -q --now sleipnr-idle.timer
+}
+
 # One file for all projects. %u is the account, so p1's Rex is called dev1-p1 on the tailnet.
 # Only the device's owner may connect. Never add an option that lets in anyone else.
 configure_rex() {
@@ -117,6 +156,7 @@ main() {
 
   cloud-init status --wait > /dev/null
   install_software
+  install_idle_check
   configure_rex "$server"
   for project in "$@"; do add_project "$project"; done
 }

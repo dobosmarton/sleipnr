@@ -15,7 +15,7 @@ package = false
 python_version = "3.12"
 strict = true
 warn_unreachable = true
-mypy_path = "infra"
+mypy_path = "infra:infra/aws"
 plugins = ["pydantic.mypy"]
 enable_error_code = [
     "ignore-without-code",
@@ -25,10 +25,15 @@ enable_error_code = [
     "unused-awaitable",
 ]
 
+[[tool.mypy.overrides]]
+# AWS Lambda provides these. They are not installed here.
+module = ["boto3", "botocore.*"]
+ignore_missing_imports = true
+
 [tool.pyright]
 pythonVersion = "3.12"
 typeCheckingMode = "strict"
-extraPaths = ["infra"]
+extraPaths = ["infra", "infra/aws"]
 
 [tool.ruff]
 target-version = "py312"
@@ -46,6 +51,6 @@ docstring-code-format = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["infra"]
+pythonpath = ["infra", "infra/aws"]
 addopts = "-ra --strict-markers --strict-config"
 filterwarnings = ["error"]
