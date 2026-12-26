@@ -1,8 +1,8 @@
 """Keep one client's Tailscale access rules and device approval in code.
 
-  uv run infra/tailnet.py show  private/tailnet.json   print the rules; no network, no key
-  uv run infra/tailnet.py plan  private/tailnet.json   compare with Tailscale; changes nothing
-  uv run infra/tailnet.py apply private/tailnet.json   make Tailscale match
+  uv run infra/tailnet.py show  private/dev1.tailnet.json   print the rules; no network, no key
+  uv run infra/tailnet.py plan  private/dev1.tailnet.json   compare with Tailscale; changes nothing
+  uv run infra/tailnet.py apply private/dev1.tailnet.json   make Tailscale match
 
 The config holds real addresses, so it stays in private/. See tailnet.example.json.
 The key is an OAuth client in the macOS Keychain, never in a file or a variable.

@@ -54,7 +54,7 @@ def add_shortcut(context: Context) -> None:
     if shortcut.is_installed():
         return
     shortcut.offer()
-    context.screen.say(
+    context.screen.your_turn(
         "The Shortcuts app opened. Click Add Shortcut. iCloud brings it to the iPhone."
     )
     wait_until("the shortcut", shortcut.is_installed)
@@ -73,7 +73,7 @@ def check_automation(context: Context) -> str:
 
 
 def explain_automation(context: Context) -> None:
-    context.screen.say(
+    context.screen.your_turn(
         "Apple lets only you do this part.\n"
         "Once per iPhone, for all servers:\n"
         "  1. Open Shortcuts and tap Automation, then +.\n"

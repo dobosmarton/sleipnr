@@ -5,9 +5,10 @@ from pathlib import Path
 
 import pytest
 from fakes import DEV1, FakeScreen, config_with
-from lib import phone_list, servers, watcher
+from lib import phone_list, rex, servers, watcher
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
+from lib.devices import DeviceError
 from lib.keychain import KeychainError
 from lib.phone_list import PhoneList
 from lib.tailscale_api import KeyRefusedError, NotAllowedError
@@ -158,3 +159,24 @@ def test_the_server_goes_before_the_role_that_can_delete_it(context: Context) ->
     roles = order.index("the two roles in AWS")
     assert server < roles < len(order) - 1
     assert order[-1].startswith("the config files")
+
+
+def test_only_addresses_that_rex_has_are_forgotten(
+    context: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    forgotten: list[str] = []
+    monkeypatch.setattr(removal, "address_of", lambda _context, name: f"https://{name}")
+    monkeypatch.setattr(rex, "knows_host", lambda _address: True)
+    monkeypatch.setattr(rex, "forget_host", forgotten.append)
+    removal.forget_in_rex(context)
+    assert forgotten == ["https://p1"]
+
+
+def test_without_tailscale_the_rest_can_still_be_removed(
+    context: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(_context: Context, _project: str) -> str:
+        raise DeviceError("Tailscale is off.")
+
+    monkeypatch.setattr(removal, "address_of", fail)
+    assert removal.addresses_in_rex(context) == []

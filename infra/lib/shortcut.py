@@ -14,6 +14,7 @@ from typing import Final
 
 from lib.common import InfraError
 from lib.phone_list import FILE_NAME
+from lib.progress import working
 
 NAME: Final = "Sleipnr Wake"
 # Seen on an iPhone: the first tap after a change still used the old list, and iOS asks once
@@ -187,5 +188,6 @@ def offer() -> None:
     draft, signed = folder / "draft.shortcut", folder / f"{NAME}.shortcut"
     draft.write_bytes(build())
     where = ("--input", str(draft), "--output", str(signed))
-    _shortcuts(["sign", "--mode", "anyone", *where])
+    with working("Apple is signing the shortcut"):
+        _shortcuts(["sign", "--mode", "anyone", *where])
     subprocess.run(["open", str(signed)], check=True)

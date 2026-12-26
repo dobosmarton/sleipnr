@@ -11,7 +11,7 @@
 
 For a new server, run apply, join, setup, connect and check in this order. Each can be repeated.
 connect prints what to do in the tailnet config before check can pass.
-Removing a server deletes all work on it, so that is not a command here.
+To remove a server, run ./sleipnr remove.
 The full guide is in infra/README.md.
 """
 

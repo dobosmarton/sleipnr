@@ -5,11 +5,11 @@ import subprocess
 from collections.abc import Sequence
 from typing import Protocol
 
-from rich.console import Console
 from rich.prompt import Confirm, Prompt
 from rich.text import Text
 
 from lib.common import InfraError
+from lib.progress import CONSOLE, your_turn
 
 
 class StoppedError(InfraError):
@@ -19,6 +19,7 @@ class StoppedError(InfraError):
 class Screen(Protocol):
     def heading(self, text: str) -> None: ...
     def say(self, text: str) -> None: ...
+    def your_turn(self, text: str) -> None: ...
     def done(self, text: str) -> None: ...
     def missing(self, text: str) -> None: ...
     def unknown(self, text: str) -> None: ...
@@ -38,11 +39,16 @@ def insist(screen: Screen, question: str) -> None:
         )
 
 
+def _question(text: str) -> Text:
+    """In the color of the frame around your turn, because an answer is one too."""
+    return Text(text, style="bold yellow")
+
+
 class Terminal:
     """Texts are never read as markup: they can hold an error from AWS or a file name."""
 
     def __init__(self) -> None:
-        self._console = Console(highlight=False)
+        self._console = CONSOLE
 
     def _print(self, sign: str, style: str, text: str) -> None:
         self._console.print(Text(sign, style=style), Text(text), sep="  ")
@@ -54,6 +60,9 @@ class Terminal:
     def say(self, text: str) -> None:
         self._console.print(Text(text))
 
+    def your_turn(self, text: str) -> None:
+        your_turn(text)
+
     def done(self, text: str) -> None:
         self._print("✓", "green", text)
 
@@ -64,31 +73,32 @@ class Terminal:
         self._print("?", "red", text)
 
     def confirm(self, question: str) -> bool:
-        return Confirm.ask(Text(question), console=self._console, default=False)
+        return Confirm.ask(_question(question), console=self._console, default=False)
 
     def ask(self, question: str, pattern: str, default: str = "") -> str:
         while True:
             answer = Prompt.ask(
-                Text(question), console=self._console, default=default or None
+                _question(question), console=self._console, default=default or None
             )
             if answer and re.fullmatch(pattern, answer.strip()):
                 return answer.strip()
             self.say("That doesn't look right. Please try again.")
 
     def ask_secret(self, question: str) -> str:
-        asked = Prompt.ask(Text(question), console=self._console, password=True)
+        asked = Prompt.ask(_question(question), console=self._console, password=True)
         return asked.strip()
 
     def choose(self, question: str, options: Sequence[str], default: str) -> str:
         return Prompt.ask(
-            Text(question),
+            _question(question),
             console=self._console,
             choices=list(options),
             default=default,
         )
 
     def wait_for_enter(self, text: str) -> None:
-        self._console.input(Text(f"{text} Then press Enter. "))
+        self.your_turn(text)
+        self._console.input(_question("Press Enter when that is done. "))
 
     def open_page(self, address: str) -> None:
         self.say(f"Opening {address}")

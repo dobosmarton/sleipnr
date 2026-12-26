@@ -26,12 +26,11 @@ The pilot turns Tailscale on, on the Mac and the iPhone, with the same account. 
 
 ## Tailscale key
 
-The step with the most to click. On the Trust credentials page, the pilot creates an **OAuth** credential:
+The pilot creates an **access token** on Tailscale's Keys page, set to 1 day, and pastes it into the wizard. Only an owner, admin, IT admin or network admin can create one, and making the wizard's key takes an owner or admin.
 
-- **Write** for Policy File, Feature Settings, Networking Settings, DNS and Devices Core
-- the tag `tag:server`. A new tailnet doesn't have it: create it first under Access controls > Tags, with the pilot as its owner
+The access token can do everything the pilot can. The wizard uses it once, to make its own limited key, and then deletes it at Tailscale. If it says that it couldn't, the pilot deletes the token on the same page right away.
 
-Then they paste the client ID and the secret into the wizard. macOS asks before each use of the key: **Allow**, never **Always Allow**, or any program on the Mac could use it. "May not do this: …" names the rights that are missing: the simplest fix is a new credential.
+macOS then asks before each use of the limited key: **Allow**, never **Always Allow**, or any program on the Mac could use it. "May not do this: …" names rights that are missing. Running `setup` makes a new key; the pilot deletes the old one under Trust credentials.
 
 ## Network rules
 
@@ -67,11 +66,11 @@ Per project: open the link, approve, copy the token from the window and paste it
 
 ## Rex on this Mac
 
-First turn **Remote Control** off under Settings > General > Client Info, or an agent on the server could use the app. Then add the address that the wizard copied, under Remote Hosts.
+The wizard adds each project to the app by itself. It first tries a harmless action on the app. If the app accepts it, the pilot turns **Remote Control** off, or an agent on the server could use the app.
 
 ## Rex on your iPhone
 
-The same Remote Control setting, then scan the code in the Terminal.
+The pilot scans the code in the Terminal and opens the project. Then the same test of Remote Control follows, and Rex must stay open for it.
 
 ## Waking from the Mac
 

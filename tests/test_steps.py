@@ -1,8 +1,10 @@
 """Offline tests of the steps: what counts as done, and what needs your yes."""
 
 import json
+import subprocess
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 from time import sleep
 
@@ -262,7 +264,9 @@ class TestNetwork:
 
 
 class TestClaude:
-    @pytest.mark.parametrize("variable", ["REX_BLOCK", "CLAUDECODE"])
+    @pytest.mark.parametrize(
+        "variable", ["REX_BLOCK", "CLAUDECODE", "PARADEV_TERMINAL_ID"]
+    )
     def test_a_terminal_that_keeps_its_output_is_refused(
         self, context: Context, monkeypatch: pytest.MonkeyPatch, variable: str
     ) -> None:
@@ -286,14 +290,85 @@ class TestClaude:
             apps.check_claude(context)
 
 
+@dataclass(slots=True)
+class FakeRex:
+    """Remote Control goes off as soon as you were asked to turn it off."""
+
+    screen: FakeScreen
+    remote_control: bool = False
+    hosts: dict[str, str] = field(default_factory=dict)
+
+    def is_connected(self, _platform: str, _address: str | None = None) -> bool:
+        return True
+
+    def refuses_actions(self, _platform: str, _address: str | None = None) -> bool:
+        asked = any("Remote Control off" in text for text in self.screen.shown)
+        return asked or not self.remote_control
+
+    def knows_host(self, address: str) -> bool:
+        return address in self.hosts.values()
+
+    def add_host(self, label: str, address: str) -> None:
+        self.hosts[label] = address
+
+
+@pytest.fixture
+def app(screen: FakeScreen, monkeypatch: pytest.MonkeyPatch) -> FakeRex:
+    fake = FakeRex(screen)
+    for name in ("is_connected", "refuses_actions", "knows_host", "add_host"):
+        monkeypatch.setattr(rex, name, getattr(fake, name))
+    monkeypatch.setattr(rex, "show_pairing_code", lambda _address: None)
+    monkeypatch.setattr(subprocess, "run", lambda *_args, **_options: None)
+    use_tailnet(monkeypatch, tailnet_with(device("dev1-p1", [])))
+    return fake
+
+
 class TestRex:
-    def test_the_app_must_know_the_full_address(
-        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    def test_the_mac_app_needs_nothing_from_you(
+        self, context: Context, screen: FakeScreen, app: FakeRex
     ) -> None:
-        use_tailnet(monkeypatch, tailnet_with(device("dev1-p1", [])))
-        known = "https://dev1-p1.example.ts.net"
-        monkeypatch.setattr(rex, "knows_host", lambda address: address == known)
+        apps.connect_mac_app(context)
+        assert app.hosts == {"dev1-p1": "https://dev1-p1.example.ts.net"}
+        assert screen.shown == []
+
+    def test_a_host_that_is_there_is_not_added_again(
+        self, context: Context, app: FakeRex
+    ) -> None:
+        app.hosts = {"my name for it": "https://dev1-p1.example.ts.net"}
+        apps.connect_mac_app(context)
+        assert list(app.hosts) == ["my name for it"]
+
+    def test_remote_control_is_asked_for_only_if_it_is_on(
+        self, context: Context, screen: FakeScreen, app: FakeRex
+    ) -> None:
+        app.remote_control = True
+        app.hosts = {"dev1-p1": "https://dev1-p1.example.ts.net"}
+        with pytest.raises(NotYetError, match="Remote Control is on"):
+            apps.check_mac_app(context)
+        apps.connect_mac_app(context)
+        assert ["Client Info" in text for text in screen.shown] == [True]
         assert apps.check_mac_app(context) == "knows p1"
+
+    def test_the_iphone_is_tested_the_same_way(
+        self,
+        context: Context,
+        screen: FakeScreen,
+        app: FakeRex,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        app.remote_control = True
+        monkeypatch.setattr(Context, "facts", lambda _self: Facts(frozenset()))
+        apps.connect_phone_app(context)
+        scan, turn_off = screen.shown
+        assert "Scan the code" in scan
+        assert "on the iPhone" in turn_off
+
+    def test_the_app_must_know_the_full_address(
+        self, context: Context, app: FakeRex
+    ) -> None:
+        app.hosts = {"dev1-p1": "https://dev1-p1"}
+        with pytest.raises(NotYetError, match="doesn't know p1"):
+            apps.check_mac_app(context)
 
 
 class TestWaking:

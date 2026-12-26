@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 from lib.common import InfraError
+from lib.progress import working
 from lib.screen import Screen
 
 
@@ -40,7 +41,8 @@ def set_up(steps: Sequence[Step], screen: Screen) -> None:
     for number, step in enumerate(steps, start=1):
         screen.heading(f"{number}/{len(steps)}  {step.title}")
         try:
-            found = step.check()
+            with working("Looking"):
+                found = step.check()
         except NotYetError as missing:
             screen.say(step.why)
             screen.say(str(missing))
@@ -51,7 +53,8 @@ def set_up(steps: Sequence[Step], screen: Screen) -> None:
 
 def _check_again(step: Step) -> str:
     try:
-        return step.check()
+        with working("Looking at the result"):
+            return step.check()
     except NotYetError as missing:
         raise StepError(f"{step.title} is still not done. {missing}") from missing
 
@@ -61,7 +64,7 @@ def show_status(steps: Sequence[Step], screen: Screen) -> bool:
     all_done = True
     shown = [step for step in steps if not step.only_in_setup]
     # Most of the time is waiting for answers, so all checks wait at the same time.
-    with ThreadPoolExecutor(max_workers=len(steps)) as pool:
+    with working("Looking"), ThreadPoolExecutor(max_workers=len(steps)) as pool:
         looks = [pool.submit(step.check) for step in shown]
         for step, look in zip(shown, looks, strict=True):
             try:

@@ -4,7 +4,7 @@ import difflib
 import http.client
 import json
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -71,6 +71,13 @@ class TokenReply(BaseModel):
     scope: str = ""
 
 
+class NewKey(BaseModel):
+    """Tailscale shows the secret only in this one answer."""
+
+    id: str
+    secret: SecretStr = Field(alias="key")
+
+
 class SettingsReply(BaseModel):
     devices_approval_on: bool | None = Field(alias="devicesApprovalOn")
     https_enabled: bool | None = Field(alias="httpsEnabled", default=None)
@@ -125,6 +132,8 @@ def send_https(request: Request) -> Response:
 def _accepted(request: Request, response: Response) -> Response:
     if response.status == http.client.PRECONDITION_FAILED:
         raise ApiError("The rules changed since they were read. Run plan again.")
+    if response.status == http.client.UNAUTHORIZED:
+        raise KeyRefusedError("Tailscale no longer accepts this key.")
     if response.status == http.client.FORBIDDEN:
         raise NotAllowedError(
             f"The Tailscale key lacks a right: {request.method} {request.path}"
@@ -187,7 +196,7 @@ class TailnetApi:
     def write_settings(self, settings: Settings) -> None:
         self._call("PATCH", f"{TAILNET}/settings", {**settings})
 
-    def write_policy(self, policy: Policy, etag: str) -> None:
+    def write_policy(self, policy: Mapping[str, object], etag: str) -> None:
         self._call("POST", f"{TAILNET}/acl", {**policy}, {"If-Match": etag})
 
     def names_are_on(self) -> bool:
@@ -211,6 +220,20 @@ class TailnetApi:
     def remove(self, device: ListedDevice) -> None:
         self._need("devices:core")
         self._call("DELETE", f"device/{device.id}")
+
+    def create_key(
+        self, description: str, scopes: Sequence[str], tags: Sequence[str]
+    ) -> NewKey:
+        wanted = {
+            "keyType": "client",
+            "description": description,
+            "scopes": [*scopes],
+            "tags": [*tags],
+        }
+        return _parse(NewKey, self._call("POST", f"{TAILNET}/keys", wanted))
+
+    def delete_key(self, key_id: str) -> None:
+        self._call("DELETE", f"{TAILNET}/keys/{key_id}")
 
     def _call(
         self,
@@ -256,10 +279,7 @@ def connect(service: str, send: Send = send_https) -> TailnetApi:
             {"client_id": client_id[1], "client_secret": secret.get_secret_value()}
         ),
     )
-    reply = send(request)
-    if reply.status == http.client.UNAUTHORIZED:
-        raise KeyRefusedError(f"Tailscale no longer accepts the key named {service}.")
-    token = _parse(TokenReply, _accepted(request, reply))
+    token = _parse(TokenReply, _accepted(request, send(request)))
     return TailnetApi(send, token.access_token, frozenset(token.scope.split()))
 
 

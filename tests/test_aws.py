@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from dataclasses import replace
 
 import pytest
 from fakes import DEV1, INFRA, LINK, FakeAws
@@ -90,6 +91,13 @@ class TestMatchesCode:
     ) -> None:
         text = extra + (INFRA / "aws/wake.yaml").read_text()
         assert matches_code(self.answer(text, name, status), self.template) is matches
+
+    def test_a_value_may_lose_its_last_line_break(self) -> None:
+        """AWS drops it, so code that ends with one would look old forever."""
+        template = replace(self.template, values={"Name": "print(1)\n"})
+        text = (INFRA / "aws/wake.yaml").read_text()
+        aws = self.answer(text, "print(1)", "CREATE_COMPLETE")
+        assert matches_code(aws, template)
 
     def test_a_stack_that_only_holds_a_draft_does_not_exist(self) -> None:
         aws = self.answer("", "dev1", "REVIEW_IN_PROGRESS")

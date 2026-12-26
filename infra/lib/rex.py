@@ -1,22 +1,28 @@
 """The Rex app on this Mac, and which apps are connected to a project's Rex."""
 
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Final
+from typing import Final, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from lib.common import InfraError, parse
 
 APP: Final = Path("/Applications/Rex.app")
 COMMAND: Final = APP / "Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
+REFUSAL: Final = "not accepting actions"
 
 
 class RexError(InfraError):
     pass
 
 
+type Platform = Literal["ios", "macos"]
+
+
 class HostRecord(BaseModel):
+    label: str
     endpoints: list[str] = []
 
 
@@ -34,34 +40,85 @@ class ClientInfo(BaseModel):
 
 
 class Client(BaseModel):
-    info: ClientInfo
+    id: str = Field(alias="client_id")
+    state: str = Field(alias="connection_state", default="")
+    info: ClientInfo = ClientInfo()
 
 
 class Clients(BaseModel):
     clients: list[Client]
 
 
-def _rex(*arguments: str) -> str:
-    done = subprocess.run(
+def _run(*arguments: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         [str(COMMAND), *arguments], capture_output=True, text=True, check=False
     )
+
+
+def _rex(*arguments: str) -> str:
+    done = _run(*arguments)
     if done.returncode:
         raise RexError(f"Rex did not answer: {done.stderr.strip()}")
     return done.stdout
 
 
-def knows_host(address: str) -> bool:
+# --- The hosts in the app's list ---
+
+
+def _hosts(address: str) -> list[HostRecord]:
     """Hosts that you add in the app show up in this list too."""
     listed = parse(Hosts, _rex("hosts", "--json")).hosts
-    return any(address in entry.host.endpoints for entry in listed)
+    return [entry.host for entry in listed if address in entry.host.endpoints]
 
 
-def phone_is_connected(address: str) -> bool:
-    clients = parse(Clients, _rex("-S", address, "client", "list", "--json")).clients
-    return any(
-        client.info.kind == "app" and client.info.platform == "ios"
+def knows_host(address: str) -> bool:
+    return bool(_hosts(address))
+
+
+def add_host(label: str, address: str) -> None:
+    _rex("hosts", "add", label, address)
+
+
+def forget_host(address: str) -> None:
+    for host in _hosts(address):
+        _rex("hosts", "remove", host.label)
+
+
+# --- The connected apps ---
+
+
+def _connected_apps(platform: Platform, server: Sequence[str]) -> list[Client]:
+    clients = parse(Clients, _rex(*server, "client", "list", "--json")).clients
+    return [
+        client
         for client in clients
-    )
+        if client.info.kind == "app"
+        and client.info.platform == platform
+        and client.state == "connected"
+    ]
+
+
+def is_connected(platform: Platform, address: str | None = None) -> bool:
+    """To the project's Rex at this address, or to the one on this Mac."""
+    return bool(_connected_apps(platform, _server(address)))
+
+
+def _server(address: str | None) -> tuple[str, ...]:
+    return ("-S", address) if address else ()
+
+
+def refuses_actions(platform: Platform, address: str | None = None) -> bool:
+    """Whether Remote Control is off, which Rex tells nobody. So this tries an action.
+
+    If an app does accept it, it scrolls by no lines at all. An app that isn't connected
+    can't be tried, and that is no proof.
+    """
+    server = _server(address)
+    tries = [
+        _run(*server, "-C", client.id, "do", "client.scroll.lines", "count=0")
+        for client in _connected_apps(platform, server)
+    ]
+    return bool(tries) and all(REFUSAL in tried.stderr for tried in tries)
 
 
 def show_pairing_code(address: str) -> None:

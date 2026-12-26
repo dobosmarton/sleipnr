@@ -3,6 +3,7 @@
 import os
 import subprocess
 import sys
+from dataclasses import dataclass
 from functools import partial
 from typing import Final
 
@@ -16,7 +17,11 @@ from lib.step import NotYetError, Step, WaitingError
 from steps.context import Context
 
 # Programs that keep what their terminals show. The token appears on the screen once.
-KEEPS_OUTPUT: Final = {"REX_BLOCK": "a Rex terminal", "CLAUDECODE": "Claude Code"}
+KEEPS_OUTPUT: Final = {
+    "REX_BLOCK": "a Rex terminal",
+    "CLAUDECODE": "Claude Code",
+    "PARADEV_TERMINAL_ID": "Paradev",
+}
 
 
 # --- Claude ---
@@ -47,7 +52,7 @@ def sign_in_claude(context: Context) -> None:
     for project in server.projects:
         if facts.has_claude(project):
             continue
-        context.screen.say(
+        context.screen.your_turn(
             f"{project}: open the link that appears and approve. Then copy the token "
             "from this window and paste it where it asks. The wizard never sees it."
         )
@@ -57,6 +62,17 @@ def sign_in_claude(context: Context) -> None:
 
 
 # --- Rex ---
+
+
+@dataclass(frozen=True, slots=True)
+class App:
+    platform: rex.Platform
+    name: str
+    setting: str
+
+
+MAC: Final = App("macos", "this Mac", "Settings > General > Client Info")
+PHONE: Final = App("ios", "the iPhone", "Settings > General")
 
 
 def address_of(context: Context, project: str) -> str:
@@ -72,26 +88,31 @@ def check_mac_app(context: Context) -> str:
     for project in projects:
         if not rex.knows_host(address_of(context, project)):
             raise NotYetError(f"It doesn't know {project} yet.")
+    if rex.is_connected(MAC.platform) and not rex.refuses_actions(MAC.platform):
+        raise NotYetError("Remote Control is on: an agent on the server could use it.")
     return f"knows {', '.join(projects)}"
 
 
-def connect_mac_app(context: Context) -> None:
-    screen = context.screen
-    subprocess.run(["open", "-a", str(rex.APP)], check=True)
-    screen.wait_for_enter(
-        "In Rex, open Settings > General > Client Info and turn Remote Control off. "
-        "Otherwise an agent on the server could use the app."
+def keep_agents_out(context: Context, app: App, address: str | None = None) -> None:
+    """An agent on the server could otherwise use the app, and paste your clipboard."""
+    if rex.refuses_actions(app.platform, address):
+        return
+    context.screen.your_turn(
+        f"In Rex on {app.name}, open {app.setting} and turn Remote Control off. "
+        "Otherwise an agent on the server could use the app. Leave Rex open."
     )
+    is_off = partial(rex.refuses_actions, app.platform, address)
+    wait_until("Remote Control to be off", is_off)
+
+
+def connect_mac_app(context: Context) -> None:
+    subprocess.run(["open", "-a", str(rex.APP)], check=True)
+    wait_until("the Rex app", partial(rex.is_connected, MAC.platform))
+    keep_agents_out(context, MAC)
     for project in context.server().projects:
         address = address_of(context, project)
-        if rex.knows_host(address):
-            continue
-        subprocess.run(["/usr/bin/pbcopy"], input=address, text=True, check=True)
-        screen.say(
-            f"The address of {project} is copied. In Rex, open Settings > Remote Hosts "
-            "> Add Remote Host, and paste it."
-        )
-        wait_until(f"{project} in Rex", partial(rex.knows_host, address))
+        if not rex.knows_host(address):
+            rex.add_host(project_device(context.server(), project), address)
 
 
 def check_phone_app(context: Context) -> str:
@@ -103,18 +124,18 @@ def check_phone_app(context: Context) -> str:
 
 
 def connect_phone_app(context: Context) -> None:
-    screen, facts = context.screen, context.facts()
-    screen.wait_for_enter(
-        "On the iPhone, install Rex from the App Store. In its settings, under "
-        "General, turn Remote Control off."
-    )
+    facts = context.facts()
     for project in context.server().projects:
         if facts.phone_was_here(project):
             continue
         address = address_of(context, project)
         rex.show_pairing_code(address)
-        screen.say(f"Scan this in Rex on the iPhone and open {project}.")
-        wait_until("your iPhone", partial(rex.phone_is_connected, address))
+        context.screen.your_turn(
+            f"Scan the code above with Rex on the iPhone, and open {project}. If you don't "
+            "have Rex there yet, install it from the App Store first."
+        )
+        wait_until("your iPhone", partial(rex.is_connected, PHONE.platform, address))
+        keep_agents_out(context, PHONE, address)
 
 
 def steps(context: Context) -> list[Step]:

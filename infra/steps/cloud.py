@@ -62,7 +62,7 @@ def check_sign_in(context: Context) -> str:
 
 def do_sign_in(context: Context) -> None:
     if not is_signed_in(context.admin()):
-        context.screen.say(
+        context.screen.your_turn(
             "Sign in on the page that opens. If you have no account, create one there, "
             "on the paid plan and with a spend limit above the server's price."
         )

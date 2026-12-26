@@ -8,6 +8,8 @@ from typing import Annotated, Final
 
 from pydantic import BaseModel, Field, ValidationError
 
+from lib.progress import working
+
 INFRA: Final = Path(__file__).parent.parent
 FOR_AWS: Final = INFRA / "aws"
 FOR_SERVER: Final = INFRA / "scripts"
@@ -60,13 +62,13 @@ def parse[T: BaseModel](model: type[T], text: str) -> T:
 
 
 def wait_for[T](what: str, look: Callable[[], T | None], minutes: int = 15) -> T:
-    print(f"Waiting for {what} ...", flush=True)
     deadline = time.monotonic() + minutes * 60
-    while time.monotonic() < deadline:
-        found = look()
-        if found is not None:
-            return found
-        time.sleep(LOOK_EVERY_SECONDS)
+    with working(f"Waiting for {what}"):
+        while time.monotonic() < deadline:
+            found = look()
+            if found is not None:
+                return found
+            time.sleep(LOOK_EVERY_SECONDS)
     raise WaitError(f"Gave up after {minutes} minutes waiting for {what}.")
 
 

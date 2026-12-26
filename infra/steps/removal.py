@@ -6,7 +6,7 @@ from datetime import datetime
 from functools import partial
 from typing import Final
 
-from lib import phone_list, servers, shortcut, wake_service, watcher
+from lib import phone_list, rex, servers, shortcut, wake_service, watcher
 from lib.aws import delete_stack, find_stack
 from lib.common import InfraError, parse
 from lib.devices import MACHINES
@@ -21,6 +21,7 @@ from lib.tailscale_api import (
 )
 from pydantic import BaseModel, Field
 
+from steps.apps import address_of
 from steps.cloud import ACCESS, is_signed_in
 from steps.context import Context, sign_in
 from steps.network import CREDENTIALS
@@ -91,6 +92,21 @@ def remove_devices(context: Context) -> None:
         context.api().remove(device)
 
 
+def addresses_in_rex(context: Context) -> list[str]:
+    """Only those that the tailnet still knows. Without an address, you look yourself."""
+    projects = context.files.server().projects
+    try:
+        addresses = [address_of(context, project) for project in projects]
+        return [address for address in addresses if rex.knows_host(address)]
+    except (InfraError, OSError):
+        return []
+
+
+def forget_in_rex(context: Context) -> None:
+    for address in addresses_in_rex(context):
+        rex.forget_host(address)
+
+
 def close_network(context: Context) -> None:
     api = context.api()
     apply_plan(api, make_plan(api, closed_policy(context.files.tailnet())))
@@ -114,6 +130,11 @@ def items(context: Context) -> list[Item]:
             "the background program on this Mac",
             watcher.settings_file(server).exists,
             partial(watcher.remove, server),
+        ),
+        Item(
+            f"{server.name} in Rex on this Mac",
+            lambda: bool(addresses_in_rex(context)),
+            partial(forget_in_rex, context),
         ),
         Item(
             f"{server.name} in the iPhone's list",
@@ -169,11 +190,13 @@ def by_hand(context: Context) -> str:
         "Only you can remove these:\n"
         f"  - the shortcut {shortcut.NAME} and its automation on the iPhone, unless "
         "you have other servers\n"
-        f"  - {context.files.name} in the Rex apps, under Remote Hosts\n"
+        f"  - {context.files.name} in Rex on the iPhone, under Remote Hosts. On this Mac "
+        "too, if it is still there\n"
         f"  - the key in Tailscale: {CREDENTIALS}\n"
         f"{rules}"
         f"  - its devices, if they are still listed: {MACHINES}\n"
-        "  - each project's Claude token, in your Claude account settings"
+        "  - each project's Claude token, if your Claude settings list it. The server's "
+        "copy is gone, and it expires after a year"
     )
 
 

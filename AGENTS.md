@@ -25,11 +25,11 @@ The AWS account uses the new AWS experience. These rules are shortened from AWS'
 
 ## Tailscale
 
-Access rules and device approval live in `infra/tailnet.py`, with real addresses in `private/tailnet.json`. Do not edit them in the admin console. Run `plan` freely, but ask before `apply`. Never read, print or copy the key from the Keychain, and never loosen a rule or a test to make something work.
+Access rules and device approval live in `infra/tailnet.py`, with real addresses in `private/NAME.tailnet.json`. Do not edit them in the admin console. Run `plan` freely, but ask before `apply`. Never read, print or copy the key from the Keychain, and never loosen a rule or a test to make something work.
 
 ## Code
 
-In `infra/`, `server.py`, `tailnet.py` and `wake.py` are the commands, and none imports another. `lib/` holds what they share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. Each has its own test file, and what tests share is in `tests/fakes.py`.
+In `infra/`, `wizard.py`, `server.py`, `tailnet.py` and `wake.py` are the commands, and none imports another. `steps/` holds the wizard's steps, and `lib/` what all commands share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. Each has its own test file, and what tests share is in `tests/fakes.py`.
 
 Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
 

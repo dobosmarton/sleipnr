@@ -32,6 +32,7 @@ from lib.devices import (
     open_link,
     read_tailnet,
 )
+from lib.progress import working, your_turn
 from lib.remote import run_on_server
 from lib.server_config import Server
 
@@ -157,7 +158,7 @@ def join(aws: RunAws, server: Server, approve: Approve | None = None) -> None:
         return links[-1] if links else None
 
     open_link(wait_for("the server's sign-in link", newest_link))
-    print("Sign in on the page that opened.", flush=True)
+    your_turn("Sign in on the page that opened.")
     (approve or ask_to_approve(server.name, f"shows {SERVER_TAG}"))()
     wait_for(f"{server.name} to join", lambda: find_server(read_tailnet(), server.name))
     print(f"{server.name} is on the tailnet.")
@@ -184,7 +185,9 @@ def set_up(server: Server) -> None:
     """Run setup.sh on the server."""
     device = online_server(read_tailnet(), server.name)
     script, _ = setup_script(server)
-    if not run_on_server(device, script, [server.name, *server.projects]):
+    with working(f"Installing on {server.name}"):
+        is_done = run_on_server(device, script, [server.name, *server.projects])
+    if not is_done:
         raise ServerError("The setup did not finish. You can run it again.")
 
 
@@ -228,7 +231,7 @@ def connect_project(
     if isinstance(found, Device):
         return found
     open_link(found)
-    print("Sign in on the page that opened.", flush=True)
+    your_turn("Sign in on the page that opened.")
     looks_right = "shows you as its owner and has no tag"
     (approve or ask_to_approve(name, looks_right))()
     return wait_for(f"{name} to be online", online_project)
@@ -273,7 +276,9 @@ def check(aws: RunAws, server: Server) -> None:
         )
     print("ok    this Mac reaches only the setup port")
     arguments = [tailnet.this_mac.address, *server.projects]
-    if not run_on_server(device, read_script("check.sh"), arguments):
+    with working(f"Testing {server.name}"):
+        is_right = run_on_server(device, read_script("check.sh"), arguments)
+    if not is_right:
         raise ServerError("At least one test failed.")
     for project in server.projects:
         check_project(tailnet, project_device(server, project))
@@ -299,8 +304,9 @@ def start(aws: RunAws, server: Server) -> None:
 def stop(aws: RunAws, server: Server) -> None:
     """Pause the server. Files stay, running programs are closed."""
     instance = existing_stack(aws, server.stack).output("InstanceId")
-    aws(["ec2", "stop-instances", "--instance-ids", instance])
-    aws(["ec2", "wait", "instance-stopped", "--instance-ids", instance])
+    with working(f"Pausing {server.name}"):
+        aws(["ec2", "stop-instances", "--instance-ids", instance])
+        aws(["ec2", "wait", "instance-stopped", "--instance-ids", instance])
     print(f"{server.name} is paused. AWS now charges only for its disk.")
 
 

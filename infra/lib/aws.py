@@ -12,6 +12,7 @@ from typing import Final
 from pydantic import BaseModel, Field
 
 from lib.common import FOR_AWS, InfraError, parse, wait_for
+from lib.progress import working
 
 NO_CHANGES: Final = re.compile(r"didn't contain changes|No updates are to be performed")
 ACCOUNT_NUMBER: Final = re.compile(r"(?<!\d)\d{12}(?!\d)")
@@ -159,10 +160,12 @@ def matches_code(aws: RunAws, template: Template) -> bool:
         return False
     named = ("--stack-name", template.stack)
     deployed = parse(DeployedTemplate, aws(["cloudformation", "get-template", *named]))
-    values = {parameter.key: parameter.value for parameter in stack.parameters}
+    # AWS drops the line break at the end of a value, such as the code of a function.
+    values = {parameter.key: parameter.value.strip() for parameter in stack.parameters}
+    wanted_values = {key: value.strip() for key, value in template.values.items()}
     wanted = (FOR_AWS / template.file).read_text()
     # AWS also lists what has a default in the template. The text comparison covers that.
-    has_values = template.values.items() <= values.items()
+    has_values = wanted_values.items() <= values.items()
     return deployed.text.strip() == wanted.strip() and has_values
 
 
@@ -218,19 +221,20 @@ def deploy_template(aws: RunAws, template: Template) -> None:
         return
     values = [f"{key}={value}" for key, value in template.values.items()]
     overrides = ("--parameter-overrides", *values) if values else ()
-    aws(
-        [
-            *("cloudformation", "deploy", "--stack-name", template.stack),
-            *("--template-file", str(FOR_AWS / template.file)),
-            *template.options,
-            *("--tags", f"sleipnr={template.server}"),
-            *overrides,
-        ]
-    )
+    deploy = [
+        *("cloudformation", "deploy", "--stack-name", template.stack),
+        *("--template-file", str(FOR_AWS / template.file)),
+        *template.options,
+        *("--tags", f"sleipnr={template.server}"),
+        *overrides,
+    ]
+    with working(f"AWS is setting up {template.stack}"):
+        aws(deploy)
 
 
 def delete_stack(aws: RunAws, name: str, role: str | None = None) -> None:
     named = ("--stack-name", name)
     as_role = ("--role-arn", role) if role else ()
-    aws(["cloudformation", "delete-stack", *named, *as_role])
-    aws(["cloudformation", "wait", "stack-delete-complete", *named])
+    with working(f"AWS is deleting {name}"):
+        aws(["cloudformation", "delete-stack", *named, *as_role])
+        aws(["cloudformation", "wait", "stack-delete-complete", *named])

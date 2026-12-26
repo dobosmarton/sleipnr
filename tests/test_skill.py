@@ -10,7 +10,6 @@ import wizard
 from fakes import INFRA, FakeScreen
 from lib.config_files import ConfigFiles
 from steps.context import Context
-from steps.network import RIGHTS
 
 ROOT: Final = INFRA.parent
 SKILL: Final = ROOT / ".agents/skills/sleipnr-setup"
@@ -27,10 +26,6 @@ def test_every_step_of_the_wizard_is_explained(tmp_path: Path) -> None:
     shown = [step.title for step in wizard.all_steps(context)]
     explained = re.findall(r"^## (.+)$", (SKILL / "steps.md").read_text(), re.MULTILINE)
     assert explained == [*shown, "Final check"]
-
-
-def test_the_key_needs_the_same_rights_as_in_the_wizard() -> None:
-    assert RIGHTS in (SKILL / "steps.md").read_text()
 
 
 @pytest.mark.parametrize("name", ["SKILL.md", "steps.md"])

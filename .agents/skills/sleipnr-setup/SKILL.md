@@ -11,7 +11,7 @@ The wizard, `./sleipnr setup`, does the work. The person is the **pilot**: they 
 - **The pilot runs `setup` and `remove`** in the Terminal app, from the root of this repository. Both ask questions and for keys, and a window that belongs to a coding agent or to Rex saves what it shows.
 - **You run `./sleipnr status`.** It shows the same steps and changes nothing. macOS then asks the pilot for the Tailscale key, so tell them first: choose **Allow**, never **Always Allow**. Run it at the start, after a stop and at the end, not in between.
 - **What else you may run** is in [`AGENTS.md`](../../../AGENTS.md), under Servers and Tailscale.
-- **Secrets stay with the pilot.** That means the Tailscale key, Claude tokens, sign-in links, and pictures of the question iOS asks about **Sleipnr Wake**. If one lands in this conversation, say so and have it replaced: see [Leaked](#leaked).
+- **Secrets stay with the pilot.** That means the Tailscale key and access token, Claude tokens, sign-in links, and pictures of the question iOS asks about **Sleipnr Wake**. If one lands in this conversation, say so and have it replaced: see [Leaked](#leaked).
 
 ## Set up, or continue a setup
 
@@ -67,7 +67,8 @@ Edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. It doe
 
 | What | Replace it like this |
 |---|---|
+| Tailscale access token | The pilot deletes it on the [Keys page](https://console.tailscale.com/admin/settings/keys) right away: it can do everything they can |
 | Tailscale key | The pilot deletes it under [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) and runs `setup` again |
-| Claude token | The pilot revokes it in their Claude account settings, then runs `ssh -t p1@NAME sleipnr-claude-login` in the Terminal app |
+| Claude token | The pilot runs `ssh -t p1@NAME sleipnr-claude-login` in the Terminal app for a new one. The old one works until it is revoked or a year is over. Anthropic documents no way to revoke it: look under Settings > Claude Code in claude.ai, and if it isn't there, ask Anthropic's support |
 | Wake secret | `uv run infra/wake.py renew private/NAME.json`, after a yes. Then tap **Sleipnr Wake** on the iPhone |
 | Sign-in link | Stop the wizard with Ctrl-C and run it again. Then look for unknown devices on the [Machines page](https://login.tailscale.com/admin/machines) |

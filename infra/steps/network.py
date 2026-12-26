@@ -4,21 +4,25 @@ import subprocess
 from functools import partial
 from typing import Final
 
-from lib.common import wait_for
-from lib.devices import Device, DeviceError, Tailnet, read_tailnet
-from lib.keychain import read_item, save_guarded_item
+from lib.common import InfraError, wait_for
+from lib.devices import SERVER_TAG, Device, DeviceError, Tailnet, read_tailnet
+from lib.keychain import KeychainError, read_item, save_guarded_item
 from lib.screen import insist
 from lib.step import NotYetError, Step, WaitingError
 from lib.tailnet_rules import Config, build_policy
-from lib.tailscale_api import KeyRefusedError, apply_plan, make_plan
+from lib.tailscale_api import (
+    KeyRefusedError,
+    NotAllowedError,
+    apply_plan,
+    make_plan,
+)
+from lib.tailscale_key import LentAccess
+from pydantic import SecretStr
 
 from steps.context import Context
 
 CREDENTIALS: Final = "https://console.tailscale.com/admin/settings/trust-credentials"
-RIGHTS: Final = (
-    "Policy File, Feature Settings, Networking Settings, DNS and Devices Core"
-)
-KEY_ID: Final = r"[A-Za-z0-9]+"
+KEYS: Final = "https://console.tailscale.com/admin/settings/keys"
 
 
 # --- Your devices ---
@@ -60,13 +64,13 @@ def save_devices(context: Context) -> None:
     screen = context.screen
     if connected_tailnet() is None:
         subprocess.run(["open", "-a", "Tailscale"], check=True)
-        screen.say(
+        screen.your_turn(
             "Turn Tailscale on in the app that opened, and sign in if it asks. For a "
             "client's server, use the tailnet that this client invited you to."
         )
     tailnet = wait_for("Tailscale on this Mac", connected_tailnet)
     if not tailnet.phones:
-        screen.say(
+        screen.your_turn(
             "On the iPhone, install Tailscale from the App Store. Sign in with the "
             "same account and turn it on."
         )
@@ -110,21 +114,54 @@ def check_key(context: Context) -> str:
     return "in the Keychain, with all rights it needs"
 
 
-def save_key(context: Context) -> None:
+def make_key(context: Context) -> None:
     screen = context.screen
-    screen.open_page(CREDENTIALS)
-    screen.say(
-        f"Create an OAuth credential there. Give it Write for {RIGHTS}. It asks for a "
-        "tag: choose tag:server. If there is no such tag, first create it under "
-        "Access controls > Tags, with yourself as its owner."
+    screen.your_turn(
+        "Tailscale needs your permission once. On the page that opens:\n"
+        "  1. Next to API access tokens, click Generate access token. The list there is "
+        "still empty.\n"
+        "  2. Give it any name, set it to 1 day, and copy it.\n"
+        "It can do everything that you can. So the wizard only uses it to make its own "
+        "limited key, and then deletes it."
     )
-    client_id = screen.ask("Paste the client ID", KEY_ID)
-    secret = screen.ask_secret("Paste the client secret. It stays hidden")
-    save_guarded_item(context.tailnet().keychain, client_id, secret)
+    screen.open_page(KEYS)
+    token = screen.ask_secret(
+        "Paste the access token and press Enter. Nothing appears while you paste"
+    )
+    access = LentAccess(SecretStr(token))
+    try:
+        save_limited_key(context, access)
+    except NotAllowedError as error:
+        raise InfraError(
+            "Your role in this tailnet may not make this key. An owner or admin can."
+        ) from error
+    finally:
+        if access.give_back():
+            screen.say("The access token no longer works.")
+        else:
+            screen.missing(f"Delete the access token yourself, on {KEYS}")
     context.forget_key()
-    screen.say(
-        "Saved. macOS asks before each use. Choose Allow, never Always Allow, or any "
-        "program on this Mac could use the key."
+
+
+def save_limited_key(context: Context, access: LentAccess) -> None:
+    screen, config = context.screen, context.tailnet()
+    if not access.has_tag():
+        insist(
+            screen,
+            f"Your tailnet has no {SERVER_TAG} yet, and the key needs it. Add it? It "
+            "opens nothing. If your access rules have comments, those get lost.",
+        )
+        access.add_tag(config.login)
+    key = access.create_key(f"Sleipnr wizard for {context.server().name}")
+    try:
+        save_guarded_item(config.keychain, key.id, key.secret.get_secret_value())
+    except KeychainError:
+        access.delete_key(key)
+        raise
+    screen.say("The limited key is in the Keychain.")
+    screen.your_turn(
+        "macOS asks before each use of the key, also in a moment. Choose Allow, never "
+        "Always Allow, or any program on this Mac could use the key."
     )
 
 
@@ -169,7 +206,7 @@ def steps(context: Context) -> list[Step]:
             "Tailscale key",
             "With a key, the wizard sets the network rules and approves the server.",
             partial(check_key, context),
-            partial(save_key, context),
+            partial(make_key, context),
         ),
         Step(
             "Network rules",

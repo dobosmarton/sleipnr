@@ -118,6 +118,9 @@ class FakeScreen:
     def say(self, text: str) -> None:
         self.shown.append(text)
 
+    def your_turn(self, text: str) -> None:
+        self.shown.append(f"your turn: {text}")
+
     def done(self, text: str) -> None:
         self.shown.append(f"done: {text}")
 
@@ -148,7 +151,7 @@ class FakeScreen:
         return answer
 
     def wait_for_enter(self, text: str) -> None:
-        self.shown.append(text)
+        self.your_turn(text)
 
     def open_page(self, address: str) -> None:
         self.shown.append(address)

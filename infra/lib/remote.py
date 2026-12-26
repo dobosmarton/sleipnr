@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Final
 
 from lib.devices import SIGN_IN_LINK, Device, open_link
+from lib.progress import your_turn
 
 ADMIN: Final = "ubuntu"
 
@@ -44,7 +45,7 @@ def ssh_command(
 
 def confirm_in_browser(link: str) -> None:
     open_link(link)
-    print("Confirm the sign-in on the page that opened.", flush=True)
+    your_turn("Confirm the sign-in on the page that opened.")
 
 
 def show_output(
