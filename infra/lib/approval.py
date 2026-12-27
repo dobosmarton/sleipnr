@@ -64,7 +64,7 @@ class Approver:
         def look() -> ListedDevice | None:
             return newcomer(self.api.devices(), self.known, self.expected)
 
-        self.api.approve(wait_for("your sign-in", look))
+        self.api.approve(wait_for("your click on Connect", look))
         print(f"{self.expected.name} is approved.")
 
     def approve_earlier(self, ask: Callable[[ListedDevice], bool]) -> bool:

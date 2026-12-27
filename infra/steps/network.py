@@ -7,11 +7,13 @@ from typing import Final
 from lib.common import InfraError, wait_for
 from lib.devices import SERVER_TAG, Device, DeviceError, Tailnet, read_tailnet
 from lib.keychain import KeychainError, read_item, save_guarded_item
-from lib.screen import insist
+from lib.screen import Screen, insist
 from lib.step import NotYetError, Step, WaitingError
 from lib.tailnet_rules import Config, build_policy
 from lib.tailscale_api import (
+    ApiError,
     KeyRefusedError,
+    NewKey,
     NotAllowedError,
     apply_plan,
     make_plan,
@@ -122,7 +124,7 @@ def make_key(context: Context) -> None:
         "still empty.\n"
         "  2. Give it any name, set it to 1 day, and copy it.\n"
         "It can do everything that you can. So the wizard only uses it to make its own "
-        "limited key, and then deletes it."
+        "limited key and to delete that key's older versions. Then it deletes the token."
     )
     screen.open_page(KEYS)
     token = screen.ask_secret(
@@ -146,23 +148,40 @@ def make_key(context: Context) -> None:
 def save_limited_key(context: Context, access: LentAccess) -> None:
     screen, config = context.screen, context.tailnet()
     if not access.has_tag():
-        insist(
-            screen,
-            f"Your tailnet has no {SERVER_TAG} yet, and the key needs it. Add it? It "
-            "opens nothing. If your access rules have comments, those get lost.",
-        )
-        access.add_tag(config.login)
-    key = access.create_key(f"Sleipnr wizard for {context.server().name}")
+        add_tag(context, access)
+    description = f"Sleipnr wizard for {context.server().name}"
+    key = access.create_key(description)
     try:
         save_guarded_item(config.keychain, key.id, key.secret.get_secret_value())
     except KeychainError:
         access.delete_key(key)
         raise
     screen.say("The limited key is in the Keychain.")
+    delete_older_keys(screen, access, key, description)
     screen.your_turn(
         "macOS asks before each use of the key, also in a moment. Choose Allow, never "
         "Always Allow, or any program on this Mac could use the key."
     )
+
+
+def add_tag(context: Context, access: LentAccess) -> None:
+    insist(
+        context.screen,
+        f"Your tailnet has no {SERVER_TAG} yet, and the key needs it. Add it? It "
+        "opens nothing. If your access rules have comments, those get lost.",
+    )
+    access.add_tag(context.tailnet().login)
+
+
+def delete_older_keys(
+    screen: Screen, access: LentAccess, key: NewKey, description: str
+) -> None:
+    """Setup goes on without this: an older key only stays in your list."""
+    try:
+        if access.delete_older(key, description):
+            screen.say("The key from an earlier setup is deleted.")
+    except ApiError:
+        screen.missing(f'Delete older keys "{description}" yourself, on {CREDENTIALS}')
 
 
 # --- The rules ---

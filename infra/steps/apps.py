@@ -123,7 +123,7 @@ def connect_mac_app(context: Context) -> None:
 
 
 def connects_by_itself(address: str) -> bool:
-    """The app does so for every host in its own list. Nothing else can read that list."""
+    """The app does so for every host in its own list. So wait a moment, and see."""
     is_connected = partial(rex.is_connected, MAC.platform, address)
     with suppress(WaitError):
         wait_until("Rex to connect", is_connected, CONNECTS_WITHIN_MINUTES)
@@ -132,15 +132,20 @@ def connects_by_itself(address: str) -> bool:
 
 
 def add_to_mac_app(context: Context, project: str, address: str) -> None:
-    """Rex has no command for this: its "rex hosts add" never reaches the app."""
+    """You paste the address: "rex hosts add" never reaches the app."""
     subprocess.run(["pbcopy"], input=address, text=True, check=True)
     context.screen.your_turn(
-        f"Add {project} to Rex on this Mac. Click the session name at the top left, "
-        "choose Add Remote Host, and paste the address with Cmd-V. The wizard has "
-        f"copied it for you:\n{address}"
+        f"Add {project} to Rex on this Mac:\n"
+        "  1. If macOS asks whether your terminal may control Rex, click Allow.\n"
+        "  2. Rex opens the window Add Remote Host. Paste the address with Cmd-V, and "
+        f"confirm. The wizard has copied it for you:\n     {address}\n"
+        "Rex closes the window when you switch to another app. It opens again when you "
+        "go back to Rex. If it doesn't, click the session name at the top left of Rex "
+        "and choose Add Remote Host."
     )
     is_connected = partial(rex.is_connected, MAC.platform, address)
-    wait_until(f"Rex to open {project}", is_connected)
+    with rex.add_host_window():
+        wait_until(f"Rex to open {project}", is_connected)
 
 
 def check_phone_app(context: Context) -> str:
@@ -159,8 +164,9 @@ def connect_phone_app(context: Context) -> None:
         address = address_of(context, project)
         rex.show_pairing_code(address)
         context.screen.your_turn(
-            f"Scan the code above with Rex on the iPhone, and open {project}. If you don't "
-            "have Rex there yet, install it from the App Store first."
+            f"Scan the code above with Rex on the iPhone, and open {project}. If it is "
+            "still in Rex from an earlier setup, just open it. If you don't have Rex "
+            "there yet, install it from the App Store first."
         )
         wait_until("your iPhone", partial(rex.is_connected, PHONE.platform, address))
         keep_agents_out(context, PHONE, address)

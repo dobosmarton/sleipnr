@@ -70,7 +70,11 @@ There are no backups yet, so push your work.
 ./sleipnr setup
 ```
 
-This walks you through everything, one step at a time, and does most of it itself. You can stop and continue whenever you like. `./sleipnr status` shows what is done, and `./sleipnr remove` deletes everything again.
+This walks you through everything, one step at a time, and does most of it itself. You can stop and continue whenever you like.
+
+**It brings your code along.** For each project, drag its folder into the window or paste its Git address. Your Mac fetches and sends it, so the server needs no key, not even for a private repository. Files that Git ignores, such as keys and data, stay on the Mac unless you name them.
+
+`./sleipnr add` brings another project later, `./sleipnr status` shows what is done, and `./sleipnr remove` deletes everything again.
 
 **[The setup guide](infra/README.md)** says what you need and what it costs, and covers daily use and common problems.
 

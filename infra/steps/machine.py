@@ -6,7 +6,7 @@ from typing import Final
 
 from lib import servers
 from lib.approval import Approver, Expected
-from lib.aws import Aws, describe, find_stack, matches_code
+from lib.aws import NEVER_CREATED, Aws, describe, find_stack, matches_code
 from lib.common import parse, wait_for, wait_until
 from lib.devices import SERVER_TAG, find_project, find_server, read_tailnet
 from lib.prices import PRICE_LIST_REGION, describe_price
@@ -18,10 +18,10 @@ from pydantic import BaseModel, Field
 
 from steps.context import Context
 
+# The newest version with long-term support. A change here only affects new servers.
 UBUNTU: Final = (
-    "/aws/service/canonical/ubuntu/server/24.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
+    "/aws/service/canonical/ubuntu/server/26.04/stable/current/arm64/hvm/ebs-gp3/ami-id"
 )
-FAILED: Final = "ROLLBACK_COMPLETE"
 
 
 # --- The server ---
@@ -40,7 +40,7 @@ def check_server(context: Context) -> str:
     stack = find_stack(aws, server.stack)
     if stack is None:
         raise NotYetError(f"{server.name} doesn't exist yet.")
-    if stack.status == FAILED:
+    if stack.status == NEVER_CREATED:
         raise NotYetError("AWS could not create the server the last time.")
     if stack.status.endswith("_IN_PROGRESS"):
         raise NotYetError("AWS is still working on the server.")
@@ -69,7 +69,7 @@ def create_server(context: Context) -> None:
     screen, aws, server = context.screen, context.aws(), context.server()
     wait_until_settled(aws, server.stack)
     stack = find_stack(aws, server.stack)
-    if stack and stack.status == FAILED:
+    if stack and stack.status == NEVER_CREATED:
         # Such a stack is empty: AWS has already deleted what it had created.
         insist(screen, "Remove what is left of the failed try, and try again?")
         servers.delete(aws, server)
@@ -206,7 +206,7 @@ def steps(context: Context) -> list[Step]:
         ),
         Step(
             "Joining your network",
-            "A page opens where you sign the server in. The wizard then approves it.",
+            "A page opens where you connect the server. The wizard then approves it.",
             partial(check_joined, context),
             partial(join, context),
         ),
@@ -218,7 +218,7 @@ def steps(context: Context) -> list[Step]:
         ),
         Step(
             "Projects",
-            "Each project gets its own Rex. You sign each one in, on its own page.",
+            "Each project gets its own Rex. You connect each one, on its own page.",
             partial(check_projects, context),
             partial(connect_projects, context),
         ),

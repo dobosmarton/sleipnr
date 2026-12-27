@@ -1,7 +1,9 @@
 """What several test files share: an example server, a fake AWS and fake devices."""
 
 import json
+import os
 import re
+import subprocess
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -155,3 +157,41 @@ class FakeScreen:
 
     def open_page(self, address: str) -> None:
         self.shown.append(address)
+
+
+@dataclass(frozen=True, slots=True)
+class Repository:
+    """A real one, with a commit on main."""
+
+    folder: Path
+
+    @classmethod
+    def create(cls, folder: Path) -> "Repository":
+        folder.mkdir(parents=True)
+        repository = cls(folder)
+        repository.git("init", "--quiet", "--initial-branch=main")
+        repository.git("config", "user.name", "Ann")
+        repository.git("config", "user.email", "ann@example.com")
+        repository.write("kept.txt", "one")
+        repository.write(".gitignore", ".env\ndata/\nbuild/\n")
+        repository.commit()
+        return repository
+
+    def git(self, *arguments: str) -> str:
+        return subprocess.run(
+            ["git", "-C", self.folder, *arguments],
+            capture_output=True,
+            text=True,
+            check=True,
+            # Without your own settings, such as one that signs each commit.
+            env={**os.environ, "GIT_CONFIG_GLOBAL": "/dev/null"},
+        ).stdout.strip()
+
+    def write(self, name: str, text: str) -> None:
+        path = self.folder / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+
+    def commit(self) -> None:
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "--message", "Change")

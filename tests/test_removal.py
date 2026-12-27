@@ -115,8 +115,18 @@ def test_without_a_working_key_the_rest_can_still_be_removed(
     monkeypatch.setattr(removal, "read_item", lambda _service: in_keychain)
     assert removal.devices_there(context) == []
     hint = removal.by_hand(context)
-    assert "its devices, if they are still listed" in hint
+    assert "the devices dev1 and dev1-p1" in hint
     assert "the network rules" in hint
+
+
+def test_with_a_working_key_the_list_leaves_out_what_is_already_gone(
+    context: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(removal, "key_works", lambda _context: True)
+    hint = removal.by_hand(context)
+    assert "devices" not in hint
+    assert "Claude" not in hint
+    assert "If you set up dev1 again, leave the rest as it is" in hint
 
 
 def test_the_config_files_are_kept(context: Context) -> None:

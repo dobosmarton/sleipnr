@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+from collections.abc import Sequence
 from dataclasses import replace
 
 import pytest
@@ -13,6 +14,8 @@ from lib.aws import (
     RunAws,
     Stacks,
     Template,
+    delete_stack,
+    deploy_template,
     find_stack,
     matches_code,
 )
@@ -102,3 +105,51 @@ class TestMatchesCode:
     def test_a_stack_that_only_holds_a_draft_does_not_exist(self) -> None:
         aws = self.answer("", "dev1", "REVIEW_IN_PROGRESS")
         assert find_stack(aws, "wake-dev1") is None
+
+
+class TestFailures:
+    """The aws command only says that it failed. The reasons are in the stack's events."""
+
+    failed = "Waiter StackDeleteComplete failed: matched DELETE_FAILED"
+
+    def answer(self, arguments: Sequence[str]) -> str:
+        if "wait" in arguments:
+            raise AwsError(self.failed)
+        if "describe-stack-events" not in arguments:
+            return ""
+        newest_first = [
+            ("DELETE_FAILED", "The token is invalid"),
+            ("DELETE_FAILED", "The token is invalid"),
+            ("DELETE_IN_PROGRESS", None),
+            ("DELETE_IN_PROGRESS", "User Initiated"),
+            ("DELETE_FAILED", "An older reason"),
+        ]
+        events = [
+            {"ResourceStatus": status, "ResourceStatusReason": reason}
+            for status, reason in newest_first
+        ]
+        return json.dumps({"StackEvents": events})
+
+    def test_the_reason_of_the_last_try_is_shown_once(self) -> None:
+        with pytest.raises(AwsError) as caught:
+            delete_stack(self.answer, "wake-dev1")
+        assert str(caught.value) == "wake-dev1: The token is invalid"
+
+    def test_an_error_with_a_reason_stays_as_it_is(self) -> None:
+        def refuse(_arguments: Sequence[str]) -> str:
+            raise AwsError("Access Denied")
+
+        with pytest.raises(AwsError, match=r"^Access Denied$"):
+            delete_stack(refuse, "wake-dev1")
+
+    def test_an_empty_stack_of_a_failed_try_makes_room(self) -> None:
+        asked: list[str] = []
+
+        def answer(arguments: Sequence[str]) -> str:
+            asked.append(arguments[1])
+            stack = {"StackStatus": "ROLLBACK_COMPLETE"}
+            return json.dumps({"Stacks": [stack]})
+
+        template = Template("wake-dev1", "wake.yaml", {}, "dev1")
+        deploy_template(answer, template)
+        assert asked == ["describe-stacks", "delete-stack", "wait", "deploy"]

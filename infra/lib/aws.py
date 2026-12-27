@@ -5,7 +5,8 @@ import os
 import re
 import subprocess
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Generator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Final
 
@@ -15,6 +16,12 @@ from lib.common import FOR_AWS, InfraError, parse, wait_for
 from lib.progress import working
 
 NO_CHANGES: Final = re.compile(r"didn't contain changes|No updates are to be performed")
+# All that the aws command says when AWS began to work on a stack and then failed.
+NO_REASON: Final = re.compile(r"Waiter \w+ failed|Failed to create/update the stack")
+# A stack that could not be created. AWS has already deleted what was in it.
+NEVER_CREATED: Final = "ROLLBACK_COMPLETE"
+# The reason in the first event of each try to change a stack.
+START_OF_A_TRY: Final = "User Initiated"
 ACCOUNT_NUMBER: Final = re.compile(r"(?<!\d)\d{12}(?!\d)")
 
 
@@ -74,6 +81,15 @@ class Stack(BaseModel):
 
 class Stacks(BaseModel):
     stacks: list[Stack] = Field(alias="Stacks")
+
+
+class StackEvent(BaseModel):
+    status: str = Field(alias="ResourceStatus")
+    reason: str | None = Field(alias="ResourceStatusReason", default=None)
+
+
+class StackEvents(BaseModel):
+    newest_first: list[StackEvent] = Field(alias="StackEvents")
 
 
 class DeployedTemplate(BaseModel):
@@ -215,9 +231,35 @@ def describe(changes: Sequence[ResourceChange]) -> str:
     return "\n".join(map(str, changes)) or "AWS already matches the code."
 
 
+def why_it_failed(aws: RunAws, name: str) -> str:
+    """The reasons of the last try, each of them once."""
+    named = ("--stack-name", name)
+    events = aws(["cloudformation", "describe-stack-events", *named])
+    reasons: dict[str, None] = {}
+    for event in parse(StackEvents, events).newest_first:
+        if event.reason == START_OF_A_TRY:
+            break
+        if event.status.endswith("_FAILED") and event.reason:
+            reasons[event.reason] = None
+    return "\n".join(reasons)
+
+
+@contextmanager
+def with_reasons(aws: RunAws, name: str) -> Generator[None]:
+    try:
+        yield
+    except AwsError as error:
+        if not NO_REASON.search(str(error)):
+            raise
+        raise AwsError(f"{name}: {why_it_failed(aws, name) or error}") from error
+
+
 def deploy_template(aws: RunAws, template: Template) -> None:
     """Create the stack, or update it if something changed."""
-    if find_stack(aws, template.stack) and not plan_template(aws, template):
+    stack = find_stack(aws, template.stack)
+    if stack and stack.status == NEVER_CREATED:
+        delete_stack(aws, template.stack, template.role)
+    elif stack and not plan_template(aws, template):
         return
     values = [f"{key}={value}" for key, value in template.values.items()]
     overrides = ("--parameter-overrides", *values) if values else ()
@@ -228,13 +270,14 @@ def deploy_template(aws: RunAws, template: Template) -> None:
         *("--tags", f"sleipnr={template.server}"),
         *overrides,
     ]
-    with working(f"AWS is setting up {template.stack}"):
+    setting_up = working(f"AWS is setting up {template.stack}")
+    with with_reasons(aws, template.stack), setting_up:
         aws(deploy)
 
 
 def delete_stack(aws: RunAws, name: str, role: str | None = None) -> None:
     named = ("--stack-name", name)
     as_role = ("--role-arn", role) if role else ()
-    with working(f"AWS is deleting {name}"):
+    with with_reasons(aws, name), working(f"AWS is deleting {name}"):
         aws(["cloudformation", "delete-stack", *named, *as_role])
         aws(["cloudformation", "wait", "stack-delete-complete", *named])

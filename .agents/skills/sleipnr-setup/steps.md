@@ -10,7 +10,9 @@ Installs what is missing with Homebrew, after a yes.
 
 ## Your answers
 
-Name, number of projects, size, region. The answers go into `private/NAME.json`. The number of projects and the size can change later. The disk and the name can't.
+Name, number of projects, their code, size, region. The answers go into `private/NAME.json`. The number of projects and the size can change later. The disk and the name can't.
+
+For each project, the pilot drags in a folder or pastes a Git address. **Go through the ignored files together before they answer:** which of them does the project need on the server, and which hold keys or private data that the agent there could then read? What comes along otherwise is in [`infra/README.md`](../../../infra/README.md), under Bring your code.
 
 ## AWS sign-in
 
@@ -30,7 +32,7 @@ The pilot creates an **access token** on Tailscale's Keys page, set to 1 day, an
 
 The access token can do everything the pilot can. The wizard uses it once, to make its own limited key, and then deletes it at Tailscale. If it says that it couldn't, the pilot deletes the token on the same page right away.
 
-macOS then asks before each use of the limited key: **Allow**, never **Always Allow**, or any program on the Mac could use it. "May not do this: …" names rights that are missing. Running `setup` makes a new key; the pilot deletes the old one under Trust credentials.
+macOS then asks before each use of the limited key: **Allow**, never **Always Allow**, or any program on the Mac could use it. "May not do this: …" names rights that are missing. Running `setup` makes a new key and deletes the old one.
 
 ## Network rules
 
@@ -46,7 +48,7 @@ Only `setup` shows this step. It starts a paused server, after a yes.
 
 ## Joining your network
 
-A page opens where the pilot signs the server in. The wizard approves only the device with the expected name and `tag:server` that appeared after that.
+A page opens where the pilot signs in and then clicks **Connect**. The wizard approves only the device with the expected name and `tag:server` that appeared after that.
 
 - **"… asks to join, but … was expected":** an unknown device is waiting. Look at it on the [Machines page](https://login.tailscale.com/admin/machines) together. Approve it only if the pilot knows what it is.
 - **"… that is offline":** an old server with this name is still listed. If it was removed, the pilot deletes its device there.
@@ -60,7 +62,11 @@ On a server that already runs, the projects keep their old settings until the ne
 
 ## Projects
 
-One page per project. Each project's device belongs to the pilot and has **no tag**, unlike the server.
+One page per project, where the pilot clicks **Connect**. Each project's device belongs to the pilot and has **no tag**, unlike the server.
+
+## Your code
+
+Nothing to do. The Mac packs each project and sends it to `~/work`. A folder that is already there is never changed. "Not on the server yet" on a server that worked before means that somebody renamed or deleted the folder there: ask the pilot before you have them run `setup`, which brings the old copy from the Mac again.
 
 ## Claude
 
@@ -68,7 +74,7 @@ Per project: open the link, approve, copy the token from the window and paste it
 
 ## Rex on this Mac
 
-The wizard first tries a harmless action on the app. If the app accepts it, the pilot turns **Remote Control** off, or an agent on the server could use the app. Then the pilot adds each project that is missing: **Add Remote Host**, and paste the address that the wizard copied. Rex has no command for this, because `rex hosts add` never reaches the app. The step is done once the app is connected, so in `status` it is open while Rex is closed.
+The wizard first tries a harmless action on the app. If the app accepts it, the pilot turns **Remote Control** off, or an agent on the server could use the app. Then the wizard copies the address of each project that is missing and opens Rex's **Add Remote Host** window, and the pilot pastes and confirms. Rex has no command that does it all: `rex hosts add` never reaches the app, and the window takes no address from a script. Rex closes that window when another app comes to the front, and the wizard opens it again when the pilot returns to Rex. **No window opens:** macOS doesn't let the terminal control Rex. The pilot allows it in System Settings, Privacy & Security, Automation, or opens the window by hand. The step is done once the app is connected, so in `status` it is open while Rex is closed.
 
 ## Rex on your iPhone
 

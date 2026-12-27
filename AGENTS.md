@@ -9,6 +9,7 @@ Sleipnr is a general harness: it runs projects written in any language. It owns 
 - Nothing in this repository names a project's language or tool, or behaves differently because of one. What a project needs goes into the project's own repository.
 - The server gets only the packages that `tests/test_boundary.py` lists. Before you add one there, ask whether Sleipnr would need it with no project on the server.
 - A project's programs are started by its account's own services (`user@.service`), because these put them in the project's network and hide everyone else's programs. Start nothing for a project any other way: cron, `sudo -u p1` and plain SSH are outside. `server.py shell` goes in, and a test in `check.sh` looks from there with `inside`.
+- Code comes in through `lib/delivery.py`, and only its owner decides which ignored files come along. Setup never installs or runs what came in.
 - If a project can't do something from its own account, solve it for every project or not at all.
 
 ## AWS
@@ -26,7 +27,7 @@ The AWS account uses the new AWS experience. These rules are shortened from AWS'
 
 ## Servers
 
-`./sleipnr` is the wizard for people: `setup`, `status` and `remove`. Run `status` freely. The person runs `setup` and `remove` themselves, because both ask for sign-ins and keys. To help someone with them, use the skill in `.agents/skills/sleipnr-setup/`. Change it together with the wizard: `tests/test_skill.py` compares the two.
+`./sleipnr` is the wizard for people: `setup`, `add`, `status` and `remove`. Run `status` freely. The person runs the others themselves, because they ask for sign-ins and keys. To help someone with them, use the skill in `.agents/skills/sleipnr-setup/`. Change it together with the wizard: `tests/test_skill.py` compares the two.
 
 `infra/server.py` creates, sets up and tests a server from a config in `private/`. Do not change a server by hand: change the code and run it again. Run `plan` and `check` freely, but ask before `apply`, `setup`, `start` and `stop`. Never make a test in `infra/scripts/check.sh` weaker to get it to pass.
 

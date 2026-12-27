@@ -1,6 +1,7 @@
 """Set up a server from nothing, one step at a time.
 
   ./sleipnr setup  [NAME]   go through every step, and skip what is already done
+  ./sleipnr add    [NAME]   add a project or more code, then do the same
   ./sleipnr status [NAME]   show the same steps, and change nothing
   ./sleipnr remove [NAME]   delete the server and everything around it
 
@@ -9,7 +10,7 @@ The full guide is in infra/README.md.
 """
 
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from typing import Final
 
 from lib.common import ConfigError, exit_code
@@ -18,7 +19,8 @@ from lib.facts import open_no_page
 from lib.remote import confirm_in_browser
 from lib.screen import Screen, Terminal
 from lib.step import Step, set_up, show_status
-from steps import apps, cloud, mac, machine, network, waking
+from steps import apps, cloud, code, mac, machine, network, waking
+from steps.code import add_project
 from steps.context import Context
 from steps.removal import remove_everything
 
@@ -27,7 +29,7 @@ STOPPED_BY_CTRL_C: Final = 130
 
 
 def all_steps(context: Context) -> list[Step]:
-    parts = (mac, cloud, network, machine, apps, waking)
+    parts = (mac, cloud, network, machine, code, apps, waking)
     return [step for part in parts for step in part.steps(context)]
 
 
@@ -39,40 +41,65 @@ def pick_server(screen: Screen, given: Sequence[str]) -> str:
         case [], [only]:
             return only
         case [], []:
+            screen.say(
+                "One server is for all projects of one client. Anyone can look up its "
+                "name on the internet, but not connect to it. So name its purpose, such "
+                "as personal or studio, and not the client."
+            )
             return screen.ask("What should the server be called?", NAME, "dev1")
         case [], _:
             return screen.choose("Which server?", known, known[0])
-    raise ConfigError(__doc__ or "")
+        case _:
+            raise ConfigError(__doc__ or "")
+
+
+def open_server(given: Sequence[str], confirm: Callable[[str], None]) -> Context:
+    screen = Terminal()
+    return Context(screen, ConfigFiles(pick_server(screen, given)), confirm)
+
+
+def open_existing(given: Sequence[str], confirm: Callable[[str], None]) -> Context:
+    context = open_server(given, confirm)
+    if not context.files.server_path.exists():
+        raise ConfigError(f"There is no {context.files.name} yet. Run ./sleipnr setup.")
+    return context
+
+
+def set_up_server(context: Context) -> None:
+    screen = context.screen
+    set_up(all_steps(context), screen)
+    screen.heading("Final check")
+    machine.final_check(context)
+    screen.say(f"{context.files.name} is ready. Open Rex to start.")
+
+
+def show_server(context: Context) -> None:
+    if show_status(all_steps(context), context.screen):
+        context.screen.say("Everything is set up. To test it all, run server.py check.")
+    else:
+        context.screen.say("To do what is missing, run ./sleipnr setup.")
 
 
 def run(arguments: Sequence[str]) -> None:
     match arguments:
-        case ["setup" | "status" | "remove" as command, *given]:
-            screen = Terminal()
-            files = ConfigFiles(pick_server(screen, given))
-            confirm = confirm_in_browser if command == "setup" else open_no_page
-            context = Context(screen, files, confirm)
+        case ["setup", *given]:
+            set_up_server(open_server(given, confirm_in_browser))
+        case ["add", *given]:
+            context = open_existing(given, confirm_in_browser)
+            add_project(context)
+            set_up_server(context)
+        case ["status", *given]:
+            show_server(open_existing(given, open_no_page))
+        case ["remove", *given]:
+            remove_everything(open_existing(given, open_no_page))
         case _:
             raise ConfigError(__doc__ or "")
-    if command != "setup" and not context.files.server_path.exists():
-        raise ConfigError(f"There is no {context.files.name} yet. Run ./sleipnr setup.")
-    if command == "setup":
-        set_up(all_steps(context), screen)
-        screen.heading("Final check")
-        machine.final_check(context)
-        screen.say(f"{context.files.name} is ready. Open Rex to start.")
-    elif command == "remove":
-        remove_everything(context)
-    elif show_status(all_steps(context), screen):
-        screen.say("Everything is set up. To test it all, run server.py check.")
-    else:
-        screen.say("To do what is missing, run ./sleipnr setup.")
 
 
 if __name__ == "__main__":
     try:
-        code = exit_code(run)
+        status = exit_code(run)
     except (KeyboardInterrupt, EOFError):
         print("\nStopped. Run the same command again to continue.", file=sys.stderr)
-        code = STOPPED_BY_CTRL_C
-    raise SystemExit(code)
+        status = STOPPED_BY_CTRL_C
+    raise SystemExit(status)

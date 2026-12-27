@@ -58,6 +58,19 @@ class LentAccess:
     def delete_key(self, key: NewKey) -> None:
         self._api.delete_key(key.id)
 
+    def delete_older(self, key: NewKey, description: str) -> bool:
+        """Your keys with the same description, from earlier runs. Were there any?"""
+        older = [
+            listed
+            for listed in self._api.list_keys()
+            if listed.kind == "client"
+            and listed.description == description
+            and listed.id != key.id
+        ]
+        for listed in older:
+            self._api.delete_key(listed.id)
+        return bool(older)
+
     def give_back(self) -> bool:
         """Delete the access token. False if you have to do that yourself."""
         try:

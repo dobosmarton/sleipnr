@@ -2,8 +2,9 @@
 
 import json
 import subprocess
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import sleep
@@ -88,7 +89,7 @@ class TestThisMac:
         assert (server.admin_profile, server.profile) == ("sleipnr", "sleipnr-deploy")
 
     def test_the_answers_are_used(self, context: Context, screen: FakeScreen) -> None:
-        screen.answers = ["2", "small", "eu-west-1", "client"]
+        screen.answers = ["2", "none", "none", "small", "eu-west-1", "client"]
         mac.ask_questions(context)
         server = context.files.server()
         assert server.projects == ["p1", "p2"]
@@ -298,6 +299,12 @@ class FakeRex:
     remote_control: bool = False
     # What is in the Mac app's own list. You add to it as soon as you were asked to.
     hosts: list[str] = field(default_factory=list)
+    windows: int = 0
+
+    @contextmanager
+    def add_host_window(self) -> Iterator[None]:
+        self.windows += 1
+        yield
 
     def answers(self, _address: str) -> bool:
         return True
@@ -316,7 +323,7 @@ class FakeRex:
 @pytest.fixture
 def app(screen: FakeScreen, monkeypatch: pytest.MonkeyPatch) -> FakeRex:
     fake = FakeRex(screen)
-    for name in ("answers", "is_connected", "refuses_actions"):
+    for name in ("answers", "is_connected", "refuses_actions", "add_host_window"):
         monkeypatch.setattr(rex, name, getattr(fake, name))
     monkeypatch.setattr(rex, "show_pairing_code", lambda _address: None)
     monkeypatch.setattr(subprocess, "run", lambda *_args, **_options: None)
@@ -328,12 +335,12 @@ def app(screen: FakeScreen, monkeypatch: pytest.MonkeyPatch) -> FakeRex:
 
 
 class TestRex:
-    @pytest.mark.usefixtures("app")
     def test_you_add_a_project_that_the_mac_app_does_not_have(
-        self, context: Context, screen: FakeScreen
+        self, context: Context, screen: FakeScreen, app: FakeRex
     ) -> None:
         apps.connect_mac_app(context)
         assert ["Add Remote Host" in text for text in screen.shown] == [True]
+        assert app.windows == 1
         assert apps.check_mac_app(context) == "is connected to p1"
 
     def test_a_project_that_the_mac_app_has_needs_nothing_from_you(
@@ -342,6 +349,7 @@ class TestRex:
         app.hosts = ["https://dev1-p1.example.ts.net"]
         apps.connect_mac_app(context)
         assert screen.shown == []
+        assert app.windows == 0
 
     @pytest.mark.usefixtures("app")
     def test_a_project_that_does_not_answer_is_not_blamed_on_the_app(

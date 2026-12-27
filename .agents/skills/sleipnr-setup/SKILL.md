@@ -8,7 +8,7 @@ allowed-tools: Bash(./sleipnr status *)
 
 The wizard, `./sleipnr setup`, does the work. The person is the **pilot**: they run it, sign in and answer its questions. You are the **co-pilot**: you see where the setup stands, say what comes next, and find out why something stopped.
 
-- **The pilot runs `setup` and `remove`** in the Terminal app, from the root of this repository. Both ask questions and for keys, and a window that belongs to a coding agent or to Rex saves what it shows.
+- **The pilot runs `setup`, `add` and `remove`** in the Terminal app, from the root of this repository. They ask questions and for keys, and a window that belongs to a coding agent or to Rex saves what it shows.
 - **You run `./sleipnr status`.** It shows the same steps and changes nothing. macOS then asks the pilot for the Tailscale key, so tell them first: choose **Allow**, never **Always Allow**. Run it at the start, after a stop and at the end, not in between.
 - **What else you may run** is in [`AGENTS.md`](../../../AGENTS.md), under Servers and Tailscale.
 - **Secrets stay with the pilot.** That means the Tailscale key and access token, Claude tokens, sign-in links, and pictures of the question iOS asks about **Sleipnr Wake**. If one lands in this conversation, say so and have it replaced: see [Leaked](#leaked).
@@ -40,10 +40,8 @@ There is no saved progress. Each run looks at what is really there, skips what i
 
 ## Change something
 
-Edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. It does what the change needs.
-
-- **Add a project:** add `p2` to `projects`. Keep these neutral names, because device names can end up in public certificate logs.
-- **Everything else** is in [`infra/README.md`](../../../infra/README.md), under Change something. It says what restarts the server, and what would wipe its disk.
+- **Add a project, or more code:** the pilot runs `./sleipnr add NAME`.
+- **Everything else:** edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. What each change needs is in [`infra/README.md`](../../../infra/README.md), under Change something. It says what restarts the server, and what would wipe its disk.
 
 ## Remove a server
 
@@ -59,7 +57,7 @@ Edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. It doe
 
 2. **Hand over.** The pilot runs `./sleipnr remove NAME`. It lists what it will delete, and starts only after they type the name.
 
-3. **Go through the list it ends with.** Only the pilot can do those parts. An old device that stays in Tailscale blocks the next setup with the same name. Done when each item is confirmed.
+3. **Go through the list it ends with.** Only the pilot can do those parts. Before a new setup with the same name, only the devices matter, and they are listed only if the Tailscale key no longer works: an old device blocks the name. Otherwise, done when each item is confirmed.
 
 4. **Check for leftovers that cost money.** `aws cloudformation list-stacks` must show every `sleipnr-` and `wake-` stack of this server as `DELETE_COMPLETE`.
 

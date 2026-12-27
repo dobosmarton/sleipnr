@@ -69,7 +69,10 @@ def wait_for[T](what: str, look: Callable[[], T | None], minutes: float = 15) ->
             if found is not None:
                 return found
             time.sleep(LOOK_EVERY_SECONDS)
-    raise WaitError(f"Gave up after {minutes} minutes waiting for {what}.")
+    raise WaitError(
+        f"Gave up after {minutes} minutes waiting for {what}. "
+        "Run the same command again to continue."
+    )
 
 
 def wait_until(what: str, is_so: Callable[[], bool], minutes: float = 15) -> None:

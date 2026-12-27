@@ -78,6 +78,18 @@ class NewKey(BaseModel):
     secret: SecretStr = Field(alias="key")
 
 
+class ListedKey(BaseModel):
+    """A key as Tailscale lists it, without its secret."""
+
+    id: str
+    kind: str = Field(alias="keyType", default="")
+    description: str = ""
+
+
+class KeysReply(BaseModel):
+    keys: list[ListedKey]
+
+
 class SettingsReply(BaseModel):
     devices_approval_on: bool | None = Field(alias="devicesApprovalOn")
     https_enabled: bool | None = Field(alias="httpsEnabled", default=None)
@@ -231,6 +243,10 @@ class TailnetApi:
             "tags": [*tags],
         }
         return _parse(NewKey, self._call("POST", f"{TAILNET}/keys", wanted))
+
+    def list_keys(self) -> list[ListedKey]:
+        """With your access token, these are only the keys that you own."""
+        return _parse(KeysReply, self._call("GET", f"{TAILNET}/keys")).keys
 
     def delete_key(self, key_id: str) -> None:
         self._call("DELETE", f"{TAILNET}/keys/{key_id}")

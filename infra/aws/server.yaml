@@ -14,7 +14,7 @@ Parameters:
     # A fixed ID on purpose. A "latest image" lookup would replace the server, and wipe its disk,
     # on the first stack update after Ubuntu publishes a new image.
     Type: AWS::EC2::Image::Id
-    Description: Ubuntu 24.04 ARM64 image. Set it once, when the stack is created.
+    Description: Ubuntu ARM64 image. Set it once, when the stack is created.
   InstanceType:
     Type: String
     Default: t4g.large
@@ -122,9 +122,16 @@ Resources:
           set -euo pipefail
           export DEBIAN_FRONTEND=noninteractive
 
-          curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.noarmor.gpg \
+          # Ubuntu keeps /tmp in memory. All projects share that, and one large build could fill it.
+          # This puts it on the disk while it is still empty.
+          systemctl mask --now tmp.mount
+          chmod 1777 /tmp
+
+          # The name of this Ubuntu version, such as resolute.
+          release=$(. /etc/os-release && echo "$VERSION_CODENAME")
+          curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/$release.noarmor.gpg" \
             -o /usr/share/keyrings/tailscale-archive-keyring.gpg
-          curl -fsSL https://pkgs.tailscale.com/stable/ubuntu/noble.tailscale-keyring.list \
+          curl -fsSL "https://pkgs.tailscale.com/stable/ubuntu/$release.tailscale-keyring.list" \
             -o /etc/apt/sources.list.d/tailscale.list
           apt-get update
           apt-get install -y tailscale git

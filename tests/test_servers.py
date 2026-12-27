@@ -151,6 +151,18 @@ class TestConnectingAProject:
 
         assert servers.connect_project(DEV1, "p1", approve).name == "dev1-p1"
 
+    def test_you_are_told_to_click_connect_for_the_right_device(
+        self,
+        opened: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        told: list[str] = []
+        monkeypatch.setattr(servers, "your_turn", told.append)
+        servers.open_connect_page("dev1-p1", LINK)
+        assert opened == [LINK]
+        assert "shows the device dev1-p1, and click Connect" in told[0]
+        assert LINK not in told[0]
+
 
 class TestOpenShell:
     @pytest.mark.parametrize(

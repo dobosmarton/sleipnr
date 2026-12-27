@@ -8,6 +8,7 @@ from lib.devices import online_server, read_tailnet
 from lib.remote import run_on_server
 from lib.server_config import Server
 from lib.servers import read_script
+from lib.sources import folder_name
 
 
 class FactsError(InfraError):
@@ -24,6 +25,9 @@ class Facts:
     def has_claude(self, project: str) -> bool:
         return f"claude {project}" in self.lines
 
+    def has_code(self, project: str, folder: str) -> bool:
+        return f"code {project}/{folder}" in self.lines
+
     def phone_was_here(self, project: str) -> bool:
         return f"phone {project}" in self.lines
 
@@ -39,7 +43,8 @@ def look(server: Server, phone: str, confirm: Callable[[str], None]) -> Facts:
     """Tailscale may ask you to confirm your sign-in first. confirm gets the link."""
     device = online_server(read_tailnet(), server.name)
     lines: list[str] = []
-    arguments = [phone, *server.projects]
+    folders = [f"{project}/{folder_name(source)}" for project, source in server.code]
+    arguments = [phone, *server.projects, *folders]
     script = read_script("look.sh")
     if not run_on_server(device, script, arguments, lines.append, confirm):
         raise FactsError(f"Could not look at {server.name}: {''.join(lines).strip()}")

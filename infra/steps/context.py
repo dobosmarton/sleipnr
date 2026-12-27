@@ -23,7 +23,7 @@ from lib.tailscale_api import TailnetApi
 # Tailscale's token lasts an hour. A new one needs the key, and macOS asks you again.
 TOKEN_SECONDS: Final = 50 * 60
 # AWS says this when CloudFormation gets a sign-in that is too old, although it still
-# works for everything else.
+# works for everything else. It can be the answer to a command, or only a stack's event.
 OLD_SIGN_IN: Final = "security token included in the request is invalid"
 
 

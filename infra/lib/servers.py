@@ -147,6 +147,16 @@ def ask_to_approve(name: str, looks_right: str) -> Approve:
     return ask
 
 
+def open_connect_page(name: str, link: str) -> None:
+    """Tailscale's page. Signing in there is not enough, and easily looks like it is."""
+    open_link(link)
+    your_turn(
+        "On the page that opened:\n"
+        "  1. Sign in, if it asks.\n"
+        f"  2. Check that it shows the device {name}, and click Connect."
+    )
+
+
 def join(aws: RunAws, server: Server, approve: Approve | None = None) -> None:
     """Find the sign-in link a new server prints at first boot, and wait for approval."""
     device = find_server(read_tailnet(), server.name)
@@ -165,8 +175,8 @@ def join(aws: RunAws, server: Server, approve: Approve | None = None) -> None:
         links = SIGN_IN_LINK.findall(parse(ConsoleOutput, aws(console)).text)
         return links[-1] if links else None
 
-    open_link(wait_for("the server's sign-in link", newest_link))
-    your_turn("Sign in on the page that opened.")
+    link = wait_for("the server's sign-in link", newest_link)
+    open_connect_page(server.name, link)
     (approve or ask_to_approve(server.name, f"shows {SERVER_TAG}"))()
     wait_for(f"{server.name} to join", lambda: find_server(read_tailnet(), server.name))
     print(f"{server.name} is on the tailnet.")
@@ -251,8 +261,7 @@ def connect_project(
     found = wait_for(f"{name} or its sign-in link", device_or_link)
     if isinstance(found, Device):
         return found
-    open_link(found)
-    your_turn("Sign in on the page that opened.")
+    open_connect_page(name, found)
     looks_right = "shows you as its owner and has no tag"
     (approve or ask_to_approve(name, looks_right))()
     return wait_for(f"{name} to be online", online_project)

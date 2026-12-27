@@ -1,6 +1,6 @@
 """What you see while something takes a while, and when it is your turn."""
 
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import Final
 
@@ -31,7 +31,7 @@ def your_turn(text: str) -> None:
 
 
 @contextmanager
-def working(what: str) -> Iterator[None]:
+def working(what: str) -> Generator[None]:
     """The line is gone afterwards. Without a terminal, it is an ordinary line."""
     if not CONSOLE.is_terminal:
         print(f"{what} ...", flush=True)

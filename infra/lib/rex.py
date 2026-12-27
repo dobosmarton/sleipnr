@@ -1,7 +1,8 @@
 """The Rex app on this Mac, and which apps are connected to a project's Rex."""
 
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Final, Literal
 
@@ -12,6 +13,24 @@ from lib.common import InfraError, parse
 APP: Final = Path("/Applications/Rex.app")
 COMMAND: Final = APP / "Contents/Helpers/Rex Server.rex/Contents/MacOS/rex"
 REFUSAL: Final = "not accepting actions"
+# Rex can open this window for a script, but takes no address from it. It closes the
+# window when another app comes to the front, so this opens it again each time you
+# return to Rex.
+KEEP_ADD_HOST_OPEN: Final = """
+tell application "Rex" to activate
+set wasInFront to false
+repeat
+    set isInFront to false
+    if application "Rex" is running then
+        tell application "Rex" to set isInFront to frontmost
+    end if
+    if isInFront and not wasInFront then
+        tell application "Rex" to perform "client.host.add"
+    end if
+    set wasInFront to isInFront
+    delay 0.5
+end repeat
+"""
 
 
 class RexError(InfraError):
@@ -78,6 +97,25 @@ def knows_host(address: str) -> bool:
 def forget_host(address: str) -> None:
     for host in _hosts(address):
         _rex("hosts", "remove", host.label)
+
+
+@contextmanager
+def add_host_window() -> Generator[None]:
+    """Keep the app's Add Remote Host window at hand until the end of the block.
+
+    The first time, macOS asks whether your terminal may control Rex. If it may not, no
+    window opens and you add the host by hand.
+    """
+    script = subprocess.Popen(
+        ["osascript", "-e", KEEP_ADD_HOST_OPEN],
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    try:
+        yield
+    finally:
+        script.terminate()
+        script.wait()
 
 
 # --- The connected apps ---

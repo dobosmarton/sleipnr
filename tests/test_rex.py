@@ -95,3 +95,22 @@ def test_what_rex_complains_about_is_passed_on(
     monkeypatch.setattr(rex, "_run", fail)
     with pytest.raises(RexError, match="that name is taken"):
         rex.knows_host(ADDRESS)
+
+
+def test_the_window_for_a_new_host_opens_and_nothing_keeps_running(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[list[str]] = []
+    started: list[subprocess.Popen[bytes]] = []
+    real = subprocess.Popen
+
+    def start(command: list[str], **_options: int) -> subprocess.Popen[bytes]:
+        asked.append(command)
+        started.append(real(["sleep", "60"]))
+        return started[-1]
+
+    monkeypatch.setattr(subprocess, "Popen", start)
+    with rex.add_host_window():
+        assert started[0].poll() is None
+    assert started[0].poll() is not None
+    assert asked == [["osascript", "-e", rex.KEEP_ADD_HOST_OPEN]]

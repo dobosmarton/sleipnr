@@ -138,13 +138,14 @@ UNIT
   grep -q "[[:space:]]$(hostname)\$" /etc/hosts || echo "127.0.1.1 $(hostname)" >> /etc/hosts
   # Two ways around a private network. cron runs programs outside of it: projects use systemd timers
   # instead. And the server's own Tailscale makes connections for every account that can ask it.
-  # Tailscale takes this over at the next start of the server.
   printf 'root\nubuntu\n' > /etc/cron.allow
   mkdir -p /etc/systemd/system/tailscaled.service.d
   cat > /etc/systemd/system/tailscaled.service.d/sleipnr.conf << 'CONF'
 [Service]
 RuntimeDirectoryMode=0700
 CONF
+  # Tailscale does this itself from its next start on. A restart now would cut off this setup.
+  chmod 0700 /run/tailscale
 }
 
 # Everything a project runs is started by its account's services, so it is enough to put those in

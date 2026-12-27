@@ -1,12 +1,12 @@
-"""Running a script on a server, through Tailscale's own SSH."""
+"""Running something on a server, through Tailscale's own SSH."""
 
 import shlex
 import subprocess
 import tempfile
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Generator, Iterable, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Final
+from typing import IO, Final
 
 from lib.devices import SIGN_IN_LINK, Device, open_link
 from lib.progress import your_turn
@@ -15,7 +15,7 @@ ADMIN: Final = "ubuntu"
 
 
 @contextmanager
-def known_hosts_of(device: Device) -> Iterator[Path]:
+def known_hosts_of(device: Device) -> Generator[Path]:
     """The keys come from Tailscale, so nobody else can pretend to be the server."""
     with tempfile.TemporaryDirectory() as folder:
         known_hosts = Path(folder) / "known_hosts"
@@ -80,25 +80,37 @@ def run_on_server(
 ) -> bool:
     """Run a shell script on the server, as root. True if it succeeded."""
     command = ["sudo", "bash", "-s", "--", *arguments]
+    with tempfile.TemporaryFile() as source:
+        source.write(script.encode())
+        return send_to_server(device, ADMIN, command, source, show, sign_in)
+
+
+def send_to_server(
+    device: Device,
+    account: str,
+    command: Sequence[str],
+    source: IO[bytes],
+    show: Callable[[str], None] = print_line,
+    sign_in: Callable[[str], None] = confirm_in_browser,
+) -> bool:
+    """Run a command that reads this file. True if it succeeded."""
+    source.seek(0)
     with (
         known_hosts_of(device) as known_hosts,
-        tempfile.TemporaryFile("w+") as source,
-    ):
-        source.write(script)
-        source.seek(0)
-        with subprocess.Popen(
-            ssh_command(device, known_hosts, command),
+        subprocess.Popen(
+            ssh_command(device, known_hosts, command, account),
             stdin=source,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
-        ) as process:
-            try:
-                show_output(process.stdout or [], show, sign_in)
-            except BaseException:
-                process.kill()  # it would wait for a sign-in that never comes
-                raise
-        return process.returncode == 0
+        ) as process,
+    ):
+        try:
+            show_output(process.stdout or [], show, sign_in)
+        except BaseException:
+            process.kill()  # it would wait for a sign-in that never comes
+            raise
+    return process.returncode == 0
 
 
 def open_terminal(device: Device, account: str, command: Sequence[str]) -> bool:

@@ -27,6 +27,7 @@ class FakeTailscale:
     refuses: dict[str, int] = field(default_factory=dict)
     log: list[str] = field(default_factory=list)
     asked_for: dict[str, object] = field(default_factory=dict)
+    keys: list[dict[str, str]] = field(default_factory=list)
 
     def send(self, request: Request) -> Response:
         assert request.headers["Authorization"] == f"Bearer {LENT}"
@@ -40,6 +41,8 @@ class FakeTailscale:
                 return Response(200, json.dumps(self.policy), '"v1"')
             case "GET settings":
                 return Response(200, '{"devicesApprovalOn": true}')
+            case "GET keys":
+                return Response(200, json.dumps({"keys": self.keys}))
             case "POST acl":
                 assert request.headers["If-Match"] == '"v1"'
                 self.policy = body
@@ -88,7 +91,7 @@ def test_it_makes_a_limited_key_and_gives_the_access_token_back(
     use(monkeypatch, fake)
     network.make_key(context)
     assert saved == [("test", CREATED["id"], CREATED["key"])]
-    assert fake.log[-2:] == ["POST keys", "DELETE keys/kLENT"]
+    assert fake.log[-3:] == ["POST keys", "GET keys", "DELETE keys/kLENT"]
     assert "POST acl" not in fake.log
     assert fake.asked_for["keyType"] == "client"
     assert fake.asked_for["tags"] == ["tag:server"]
@@ -156,6 +159,46 @@ def test_you_are_told_if_the_access_token_is_still_there(
     use(monkeypatch, fake)
     network.make_key(context)
     assert "missing: Delete the access token yourself" in shown_by(context)
+    assert saved
+
+
+def listed(key_id: str, kind: str, description: str) -> dict[str, str]:
+    return {"id": key_id, "keyType": kind, "description": description}
+
+
+def test_only_the_wizards_older_keys_for_this_server_are_deleted(
+    context: Context,
+    saved: list[tuple[str, str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fake = with_tag()
+    fake.keys = [
+        listed("kNEW", "client", "Sleipnr wizard for dev1"),
+        listed("kOLD", "client", "Sleipnr wizard for dev1"),
+        listed("kDEV2", "client", "Sleipnr wizard for dev2"),
+        listed("kAUTH", "auth", "Sleipnr wizard for dev1"),
+        {"id": "kLENT", "keyType": "api"},
+    ]
+    use(monkeypatch, fake)
+    network.make_key(context)
+    deleted = [call for call in fake.log if call.startswith("DELETE")]
+    assert deleted == ["DELETE keys/kOLD", "DELETE keys/kLENT"]
+    assert saved
+
+
+@pytest.mark.parametrize("status", [403, 500])
+def test_an_older_key_that_stays_does_not_stop_the_setup(
+    context: Context,
+    saved: list[tuple[str, str, str]],
+    monkeypatch: pytest.MonkeyPatch,
+    status: int,
+) -> None:
+    fake = with_tag()
+    fake.refuses["GET keys"] = status
+    use(monkeypatch, fake)
+    network.make_key(context)
+    assert "missing: Delete older keys" in shown_by(context)
+    assert fake.log[-1] == "DELETE keys/kLENT"
     assert saved
 
 

@@ -12,6 +12,7 @@ from lib.screen import insist
 from lib.server_config import Server
 from lib.step import NotYetError, Step
 
+from steps.code import ask_for_code
 from steps.context import Context, run_in_terminal
 
 # Memory is what a coding agent runs out of first.
@@ -71,6 +72,8 @@ def check_answers(context: Context) -> str:
 def ask_questions(context: Context) -> None:
     screen = context.screen
     count = screen.ask("How many projects?", f"[1-{MOST_PROJECTS}]", "1")
+    projects = [f"p{number}" for number in range(1, int(count) + 1)]
+    sources = {project: ask_for_code(screen, project) for project in projects}
     screen.say("small has 4 GB of memory, medium 8 GB and large 16 GB.")
     size = screen.choose("How big?", list(SIZES), "medium")
     region = screen.ask("Which AWS region?", r"[a-z]{2}-[a-z]+-[0-9]", "eu-north-1")
@@ -84,7 +87,8 @@ def ask_questions(context: Context) -> None:
         region=region,
         instance_type=SIZES[size],
         disk_gib=DISK_GIB,
-        projects=[f"p{number}" for number in range(1, int(count) + 1)],
+        projects=projects,
+        sources=sources,
     )
     context.files.save_server(server)
 

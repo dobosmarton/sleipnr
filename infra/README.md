@@ -8,6 +8,7 @@ One command sets up a client's server, connects it to a private network, install
 
 - [Before you start](#before-you-start)
 - [Set up a server](#set-up-a-server)
+- [Bring your code](#bring-your-code)
 - [Daily use](#daily-use)
 - [Change something](#change-something)
 - [Remove a server](#remove-a-server)
@@ -41,10 +42,11 @@ If your AWS project has a spend limit, keep it above what the server can cost in
 | Command | What it does |
 |---|---|
 | `./sleipnr setup` | Goes through every step and skips what is already done |
+| `./sleipnr add` | Asks for more code, for a new project or for one that is there, and then does the same |
 | `./sleipnr status` | Shows the same steps and changes nothing |
 | `./sleipnr remove` | [Deletes the server](#remove-a-server) and everything around it |
 
-Put the server's name behind the command if you have more than one, as in `./sleipnr setup dev1`.
+The first run asks for a name for the server. The examples here use `dev1`. Put the name behind the command if you have more than one server, as in `./sleipnr setup dev1`.
 
 **Stop and continue whenever you like.** Press Ctrl-C to stop. The next run looks at what is really there and continues at the first step that isn't done.
 
@@ -54,18 +56,19 @@ What needs you appears in a frame called **Your turn**, and questions are yellow
 
 | Step | Your part |
 |---|---|
-| Tools on this Mac, Your answers | Answer the questions |
+| Tools on this Mac, Your answers | Answer the questions. For [your code](#bring-your-code), have the folder or the Git address of each project ready |
 | AWS sign-in, AWS roles | Sign in |
 | Your devices | Turn on Tailscale on the Mac and the iPhone |
 | Tailscale key | Create an access token that lasts 1 day, and paste it. The wizard makes its own limited key with it, then deletes the token |
 | Network rules | Read the changes and say yes |
 | The server | Read the price and say yes. **AWS charges from here on** |
 | Awake | Say yes if the server has gone to sleep in the meantime |
-| Joining your network | Sign the server in on the page that opens |
+| Joining your network | On the page that opens, sign in and click **Connect** |
 | Software | Confirm your Tailscale sign-in. That lasts 12 hours |
-| Projects | Sign in on the page that opens, once per project |
+| Projects | On the page that opens, click **Connect**, once per project |
+| Your code | Nothing |
 | Claude | Approve, then copy the token and paste it where it asks, once per project. It lasts a year |
-| Rex on this Mac | Once per project: choose **Add Remote Host** and paste the address that the wizard copied. Turn **Remote Control** off if the wizard asks |
+| Rex on this Mac | Once per project: the wizard opens Rex's **Add Remote Host** window and copies the address. Paste it and confirm. The first time, macOS asks whether your terminal may control Rex: click **Allow**. Turn **Remote Control** off if the wizard asks |
 | Rex on your iPhone | Scan the code, open the project and leave Rex open. Turn **Remote Control** off if the wizard asks |
 | Waking from the Mac | Nothing |
 | The iPhone shortcut | Click **Add Shortcut** |
@@ -78,6 +81,22 @@ At the end, the wizard tests everything and says whether the server is ready.
 When macOS asks for the Tailscale key, choose **Allow**, never **Always Allow**, or any program on the Mac could use it.
 
 When iOS asks about **Sleipnr Wake**, choose **Always Allow**. That question shows the secrets of your servers, so never share a picture of it.
+
+## Bring your code
+
+The wizard asks where the code of each project is. Drag its folder from the Finder into the window, paste a Git address, or press Enter to start empty. Repositories that belong together can go to the same project. Each gets a folder of its own in `~/work`.
+
+| From | What comes along |
+|---|---|
+| A folder with a Git repository | All branches and tags, and the files as they are now, also changes you haven't committed. Files that Git ignores only if you name them |
+| A folder without Git | Everything in it |
+| A Git address | All branches and tags |
+
+- **The server needs no key.** Your Mac opens the repository with your own sign-in and sends it over the private network. Fetching from a private repository on the server, and pushing to any, needs a key there, and the wizard doesn't set one up yet.
+- **Ignored files are your choice.** The wizard lists them with their sizes. They often hold keys or private data, and the agent can read everything that comes along. Leave out what can be made again: programs that were installed for the Mac don't run on the server.
+- **Some things stay here:** stashes, hooks and the settings of the repository, except your name and email for commits. Submodules arrive as empty folders, and a repository inside another one as plain files.
+- **It happens once.** A folder that is already on the server is never changed. From then on, the two copies are separate, so move work between them with Git.
+- **Installing the project's tools** is up to you or the agent, in the project's own account.
 
 ## Daily use
 
@@ -104,7 +123,7 @@ Opening Rex just to read an old conversation also wakes the server.
 
 ## Change something
 
-- **Add a project:** add `p2` to `projects` in `private/dev1.json` and run `./sleipnr setup`. Use these neutral names, because device names can end up in public certificate logs.
+- **Add a project, or more code:** run `./sleipnr add`. New projects are called `p2`, `p3` and so on, because device names can end up in public certificate logs.
 - **A project's own tools,** such as languages and package managers, are not part of the setup. Each project installs what it needs in its own home, without admin rights. Ubuntu packages and Docker need those rights, so they don't work yet.
 - **Upgrade Rex and Claude Code:** run `uv run infra/server.py setup private/dev1.json`. It always installs the newest release of both. Claude Code comes from the `latest` channel, because `stable` is about a week behind and can lack the newest models. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
 - **Change how projects are kept apart:** change [`network.sh`](scripts/network.sh) or [`setup.sh`](scripts/setup.sh) and run `server.py setup`. A running project gets most of it only after the next pause and start, so `check` can fail until then.
@@ -121,7 +140,7 @@ Opening Rex just to read an old conversation also wakes the server.
 ./sleipnr remove dev1
 ```
 
-It lists what it will delete, and starts only after you type the server's name. At the end it lists what only you can remove, such as the shortcut on the iPhone and the key in Tailscale. Go through that list: an old device that stays in Tailscale blocks the next server with the same name.
+It lists what it will delete, and starts only after you type the server's name. At the end it lists what only you can remove, such as the shortcut on the iPhone. If you set up the same server again, you can leave those: `setup` uses them again, and deletes its old key in Tailscale. The exception is a Tailscale key that no longer works. Then the list starts with the devices, and an old device blocks the next server with the same name.
 
 The AWS account and the tailnet stay. The config files move to a backup folder in `private/`.
 
@@ -163,14 +182,15 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 
 | Field | Meaning |
 |---|---|
-| `name` | Name of the server on the tailnet. The AWS stack is called `sleipnr-` plus this name |
+| `name` | Name of the server on the tailnet, such as `personal`: lowercase letters, digits and hyphens. Anyone can look it up in the public lists of HTTPS certificates, so don't use a client's name. The AWS stack is called `sleipnr-` plus this name. A new name means a new server |
 | `profile` | AWS profile for the daily work, normally the limited `sleipnr-deploy` |
 | `admin_profile` | Your full AWS profile. Only what creates a role needs it |
 | `region` | AWS region, such as `eu-north-1` |
-| `image` | ID of the Ubuntu 24.04 ARM image. The wizard looks it up once. Never change it |
+| `image` | ID of the Ubuntu ARM image, now 26.04 LTS. The wizard looks it up once. Never change it: that would replace the server and its disk |
 | `instance_type` | A `t4g` type. The roles allow `t4g.small` to `t4g.xlarge` |
 | `disk_gib` | Size of the disk, at least 20. Never change it for an existing server |
 | `projects` | Project accounts on the server: `p1`, `p2` and so on |
+| `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"]}]}`. `place` is a folder or a Git address. `private_files` are files that Git ignores and that come along |
 
 **`private/dev1.tailnet.json`**, the network around it, as in [this example](tailnet.example.json):
 
@@ -198,6 +218,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/network.sh`](scripts/network.sh) | Runs on the server: gives each project its own network |
 | [`scripts/idle.sh`](scripts/idle.sh) | Runs on the server: pauses it when nobody works |
 | [`scripts/claude_login.sh`](scripts/claude_login.sh) | Runs on the server: saves a project's Claude token without showing it |
+| [`scripts/unpack.sh`](scripts/unpack.sh) | Runs on the server: puts your code into `~/work` of a project |
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
 | [`scripts/check.sh`](scripts/check.sh) | Runs on the server: the tests |
 
@@ -211,6 +232,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 - **Only expected devices.** The wizard approves a device only if it appeared after the step began and has the right name and owner or tag. Anything else stops it.
 - **A limited key.** The wizard's Tailscale key can change the rules and approve devices, but it can't invite people or create sign-in keys. It is in the Keychain, and macOS asks before each use.
 - **Your Claude token stays with you.** The wizard never sees it. You paste it into a program on the server.
+- **Your code comes without your keys.** A sign-in that is part of a Git address or of a repository's settings never leaves the Mac. Ignored files leave it only if you name them.
 - **Known sources.** Rex and Claude Code come from their makers' signed package sources. `setup` stops if a signing key isn't the one written in the script.
 - **Programs stay private.** A project sees only its own running programs, not those of the other projects or of the server. Their arguments can hold a password.
 - **Networks stay private.** Each project has its own network with its own `localhost`, so two projects can both run a site on port 3000, and neither can open the other's. A project reaches the internet, but not the server, another project, the tailnet or AWS's facts about the server. Rex still opens a project's site as `localhost` on your Mac.
@@ -226,20 +248,22 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 
 | Message or problem | What to do |
 |---|---|
-| The Tailscale key was refused, or `may not do this` | Run `./sleipnr setup`. It makes a new key. Delete the old one under [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) |
+| The Tailscale key was refused, or `may not do this` | Run `./sleipnr setup`. It makes a new key and deletes the old one |
 | `The Keychain gave no key` | You chose **Deny**, or the key is gone. Run `./sleipnr setup` |
 | `The rules changed since they were read` | Someone else edited them. Run it again, and read the changes before you say yes |
 | `is paused or offline. Run start first.` | Open Rex, or run `server.py start`. If AWS refuses, check the spend limit |
 | `The tailnet has a dev1 that is offline` | An old server with this name is still listed. If you removed that server, delete its device on the [Machines page](https://login.tailscale.com/admin/machines) |
 | `A device called … asks to join, but … was expected` | Nothing was approved. Look at the device on the Machines page. If you don't know it, remove it |
 | `dev1-p1 is not on the tailnet. Run connect.` | Run `./sleipnr setup`. This happens if the server paused before the sign-in was finished |
+| `Git on this Mac can't open …` | Check the address. If the repository is private, sign in to it first, for example with `gh auth login`. Or clone it yourself and enter the folder |
+| `… has no ignored file called …` | It was there when you answered, and is gone now. Take it out of `private_files` in `private/dev1.json`, and run `./sleipnr setup` |
+| `Your code` is not done any more | Its folder on the server was renamed or deleted. `setup` would bring it again from the Mac. If you don't want that, take it out of `sources` in `private/dev1.json` |
 | No sign-in page opens for the server | The first-boot script failed. Read it with `aws ec2 get-console-output`. There is no other way in, so fix [`server.yaml`](aws/server.yaml), remove the server and create it again |
 | `The signing key of ... changed` | Don't work around it. Check on the maker's site whether they announced a new key |
 | Opening Rex on the Mac doesn't wake the server | Run `wake.py now` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-wake.log`. After moving this folder, run `./sleipnr setup` again |
 | Opening Rex on the iPhone doesn't wake the server | Tap **Sleipnr Wake** in the Shortcuts app and read its answer. After a change, iCloud can take a few minutes: wait and tap it again |
 | Waking says `Refused.` | The secret is old. Run `wake.py phone`, wait a few minutes and tap **Sleipnr Wake** on the iPhone |
-| `The security token included in the request is invalid` in the stack's events | Your sign-in is too old for CloudFormation, although simple commands still work. Run `aws login --profile MY_PROFILE` |
-| `wake.py apply` failed the first time and now always fails | AWS keeps an empty stack called `wake-dev1` in the state `ROLLBACK_COMPLETE`. Check that it has no resources, delete it, and try again |
+| `The security token included in the request is invalid` | Your sign-in is too old for CloudFormation, although simple commands still work. The wizard signs in again by itself. For a single command, run `aws login --profile MY_PROFILE` first |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | You used plain `ssh`, and this Mac remembers the server from before it was built again. Use `server.py shell`, which asks Tailscale for the server's identity |
 | `FAIL  p1 sees only its own programs`, or `p1's sites open only in p1` | `setup` leaves a running Rex alone, so it still has its old settings. Run `server.py stop` and then `server.py start` |
 | Rex doesn't start for a project | Its services wait for its network. Open `server.py shell` as `ubuntu` and run `systemctl status sleipnr-network@p1` |

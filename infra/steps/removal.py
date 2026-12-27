@@ -185,18 +185,27 @@ def items(context: Context) -> list[Item]:
 
 
 def by_hand(context: Context) -> str:
-    rules = "" if key_works(context) else f"  - the network rules: {ACCESS_CONTROLS}\n"
+    """What stays behind, and what to do with it."""
+    name = context.files.name
     return (
-        "Only you can remove these:\n"
+        f"{'' if key_works(context) else needs_the_key(context)}"
+        f"If you set up {name} again, leave the rest as it is: setup uses it again, or "
+        "replaces it.\n"
+        "If you don't, only you can remove these:\n"
         f"  - the shortcut {shortcut.NAME} and its automation on the iPhone, unless "
         "you have other servers\n"
-        f"  - {context.files.name} in Rex on the iPhone, under Remote Hosts. On this Mac "
-        "too, if it is still there\n"
-        f"  - the key in Tailscale: {CREDENTIALS}\n"
-        f"{rules}"
-        f"  - its devices, if they are still listed: {MACHINES}\n"
-        "  - each project's Claude token, if your Claude settings list it. The server's "
-        "copy is gone, and it expires after a year"
+        f"  - {name} in Rex on the iPhone, under Remote Hosts. On this Mac too, if it is "
+        "still there\n"
+        f"  - the key in Tailscale. This Mac's copy is gone: {CREDENTIALS}"
+    )
+
+
+def needs_the_key(context: Context) -> str:
+    return (
+        "The Tailscale key doesn't work, so only you can remove these:\n"
+        f"  - the devices {' and '.join(device_names(context))}, or they block the "
+        f"next server with this name: {MACHINES}\n"
+        f"  - the network rules: {ACCESS_CONTROLS}\n"
     )
 
 

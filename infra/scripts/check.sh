@@ -50,6 +50,7 @@ no_cron() { grep -q 'not allowed to use this program' <<< "$(as "$1" crontab -l 
 inactive() { [ "$(systemctl is-active "$1")" = inactive ]; }
 not_at_boot() { ! systemctl is-enabled "$1"; }
 installed() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1")" = installed ]; }
+on_disk() { [ "$(stat -f -c %T "$1")" != tmpfs ]; }
 mode_is() { [ "$(stat -c '%a %U' "$2")" = "$1" ]; }
 connectors_off() {
   as "$1" python3 -c 'import json, pathlib, sys
@@ -147,6 +148,7 @@ main() {
   shift
 
   check "the first setup finished" first_setup_done
+  check "temporary files are on the disk" on_disk /tmp
   check "the idle check runs" idle_check_works
   check "the server pauses after 60 idle minutes" grep -qx IDLE_MINUTES=60 /etc/sleipnr/idle.conf
   check "a start that nobody uses ends after 15 minutes" grep -qx UNUSED_MINUTES=15 /etc/sleipnr/idle.conf
