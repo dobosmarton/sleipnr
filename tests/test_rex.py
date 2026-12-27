@@ -94,4 +94,4 @@ def test_what_rex_complains_about_is_passed_on(
 
     monkeypatch.setattr(rex, "_run", fail)
     with pytest.raises(RexError, match="that name is taken"):
-        rex.add_host("dev1-p1", ADDRESS)
+        rex.knows_host(ADDRESS)

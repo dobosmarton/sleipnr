@@ -14,6 +14,8 @@ from typing import Final
 
 from lib.common import ConfigError, exit_code
 from lib.config_files import ConfigFiles, known_servers
+from lib.facts import open_no_page
+from lib.remote import confirm_in_browser
 from lib.screen import Screen, Terminal
 from lib.step import Step, set_up, show_status
 from steps import apps, cloud, mac, machine, network, waking
@@ -47,7 +49,9 @@ def run(arguments: Sequence[str]) -> None:
     match arguments:
         case ["setup" | "status" | "remove" as command, *given]:
             screen = Terminal()
-            context = Context(screen, ConfigFiles(pick_server(screen, given)))
+            files = ConfigFiles(pick_server(screen, given))
+            confirm = confirm_in_browser if command == "setup" else open_no_page
+            context = Context(screen, files, confirm)
         case _:
             raise ConfigError(__doc__ or "")
     if command != "setup" and not context.files.server_path.exists():

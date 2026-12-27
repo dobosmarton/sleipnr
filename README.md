@@ -2,9 +2,9 @@
 
 Run coding agents for several projects without worrying that one project's agent can read another project's files.
 
-Each client gets a server of its own, in the client's own cloud. Each project on it gets a Linux account of its own, with its own agent login. You reach the projects from your Mac and your iPhone over a private network, and nothing is open to the internet.
+Each client gets a server of its own, in the client's own cloud. Each project on it gets a Linux account and a network of its own, with its own agent login. You reach the projects from your Mac and your iPhone over a private network, and nothing is open to the internet.
 
-**Status:** early trial. A wizard sets up one server at a time, from a Mac. So far it has set up one server from nothing, in about half an hour.
+**Status:** early trial. A wizard sets up one server at a time, from a Mac. So far it has set up one server from nothing, in about half an hour, and added a second project to it.
 
 ## How it fits together
 
@@ -15,8 +15,8 @@ flowchart LR
     subgraph tailnet [One client's private network]
         subgraph server [One client's server]
             admin[ubuntu: setup only]
-            p1[p1: agent, files, login]
-            p2[p2: agent, files, login]
+            p1[p1: agent, files, login, network]
+            p2[p2: agent, files, login, network]
         end
     end
     mac -- setup, port 22 --> admin
@@ -33,17 +33,18 @@ flowchart LR
 | [Rex](https://www.superlogical.com/rex/docs/linux/installation) | Shows the agent's sessions on the Mac and the phone. Each project runs its own |
 | [Claude Code](https://code.claude.com/docs/en/setup) | The agent. Each project logs in with its own token |
 
+Projects can be written in any language. Sleipnr brings the server, the accounts, the network and the agent, and each project installs its own languages and tools in its account. It has no admin rights there, so Ubuntu packages and Docker don't work yet.
+
 The server switches itself off after 60 minutes without work, so you pay for the hours you use. Opening Rex on the phone or the Mac wakes it again.
 
 ## What is kept apart, and what isn't
 
 - **Clients** never share a server, a network, a disk or a tailnet.
-- **Projects of one client** share a server. Linux accounts, file permissions and network rules keep them apart.
+- **Projects of one client** share a server. Each has its own Linux account, private files and a network of its own. It can't see the programs or connections of another project, or open the sites that it runs on `localhost`.
 - **The server** can't open connections to your Mac or phone, and holds no AWS credentials.
 
 Known gaps between projects of the same client:
 
-- A site that one project opens on `localhost` can be read by the others.
 - Whoever gains full control of the server reaches every project on it.
 - Every program in a project's account can read that project's agent token.
 

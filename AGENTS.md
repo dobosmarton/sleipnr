@@ -2,6 +2,15 @@
 
 This repository is public. Never put project names, client names, addresses, account numbers or keys in files, commits, branches, pull requests or issues. Real values go in `private/`, which git ignores.
 
+## Boundary
+
+Sleipnr is a general harness: it runs projects written in any language. It owns the server, the project accounts, the network, the agent and its sessions, waking and pausing. The project owns everything inside its account: languages, package managers, services, data, and the script that installs them.
+
+- Nothing in this repository names a project's language or tool, or behaves differently because of one. What a project needs goes into the project's own repository.
+- The server gets only the packages that `tests/test_boundary.py` lists. Before you add one there, ask whether Sleipnr would need it with no project on the server.
+- A project's programs are started by its account's own services (`user@.service`), because these put them in the project's network and hide everyone else's programs. Start nothing for a project any other way: cron, `sudo -u p1` and plain SSH are outside. `server.py shell` goes in, and a test in `check.sh` looks from there with `inside`.
+- If a project can't do something from its own account, solve it for every project or not at all.
+
 ## AWS
 
 The AWS account uses the new AWS experience. These rules are shortened from AWS's [starter rules](https://github.com/aws/agent-toolkit-for-aws/blob/main/rules/aws-starter-rules.md). The Agent Toolkit itself is deliberately not installed, because it would give every coding agent on the machine access to AWS.

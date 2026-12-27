@@ -1,11 +1,17 @@
 """Offline tests of the wizard's command."""
 
 import subprocess
+from pathlib import Path
 
 import pytest
 import wizard
-from fakes import INFRA, FakeScreen
+from fakes import DEV1, INFRA, FakeScreen
 from lib.common import ConfigError
+from lib.config_files import ConfigFiles
+from lib.remote import confirm_in_browser
+from lib.step import Step
+from steps import machine
+from steps.context import Context
 
 
 @pytest.mark.parametrize(
@@ -29,6 +35,26 @@ def test_which_server_is_meant(
 def test_anything_else_shows_how_to_use_it(arguments: list[str]) -> None:
     with pytest.raises(ConfigError, match=r"\./sleipnr setup"):
         wizard.run(arguments)
+
+
+@pytest.mark.parametrize(("command", "opens"), [("setup", True), ("status", False)])
+def test_only_setup_may_open_a_sign_in_page(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str, opens: bool
+) -> None:
+    files = ConfigFiles("dev1", tmp_path)
+    files.save_server(DEV1)
+    contexts: list[Context] = []
+
+    def remember(context: Context) -> list[Step]:
+        contexts.append(context)
+        return []
+
+    monkeypatch.setattr(wizard, "ConfigFiles", lambda _name: files)
+    monkeypatch.setattr(wizard, "all_steps", remember)
+    monkeypatch.setattr(wizard, "show_status", lambda *_all: True)
+    monkeypatch.setattr(machine, "final_check", lambda _context: None)
+    wizard.run([command, "dev1"])
+    assert (contexts[0].confirm is confirm_in_browser) is opens
 
 
 def test_the_launcher_starts_the_wizard() -> None:

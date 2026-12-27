@@ -62,11 +62,11 @@ def _rex(*arguments: str) -> str:
     return done.stdout
 
 
-# --- The hosts in the app's list ---
+# --- The hosts that the command line knows ---
 
 
 def _hosts(address: str) -> list[HostRecord]:
-    """Hosts that you add in the app show up in this list too."""
+    """What you add in the app shows up here, but nothing goes from here to the app."""
     listed = parse(Hosts, _rex("hosts", "--json")).hosts
     return [entry.host for entry in listed if address in entry.host.endpoints]
 
@@ -75,16 +75,17 @@ def knows_host(address: str) -> bool:
     return bool(_hosts(address))
 
 
-def add_host(label: str, address: str) -> None:
-    _rex("hosts", "add", label, address)
-
-
 def forget_host(address: str) -> None:
     for host in _hosts(address):
         _rex("hosts", "remove", host.label)
 
 
 # --- The connected apps ---
+
+
+def answers(address: str) -> bool:
+    """Whether the project's Rex can be reached. After a start, it needs a moment."""
+    return _run(*_server(address), "client", "list", "--json").returncode == 0
 
 
 def _connected_apps(platform: Platform, server: Sequence[str]) -> list[Client]:

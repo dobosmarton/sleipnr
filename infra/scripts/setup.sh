@@ -49,7 +49,7 @@ PIN
   dpkg-query -W -f 'Installed: ${Package} ${Version}\n' rex claude-code
 }
 
-# The text of idle.sh is in IDLE_CHECK, and the text of claude_login.sh in CLAUDE_LOGIN.
+# The texts of idle.sh, claude_login.sh and network.sh are in IDLE_CHECK, CLAUDE_LOGIN and NETWORK.
 install_idle_check() {
   mkdir -p /etc/sleipnr
   cat > /etc/sleipnr/idle.conf << 'CONF'
@@ -92,6 +92,79 @@ install_claude_login() {
   install -m 0755 "$work/claude-login" /usr/local/bin/sleipnr-claude-login
 }
 
+# An account sees only its own running programs. The arguments of a program can hold a password.
+hide_programs() {
+  mkdir -p /etc/systemd/system/user@.service.d
+  cat > /etc/systemd/system/user@.service.d/sleipnr.conf << 'CONF'
+[Service]
+ProtectProc=invisible
+CONF
+  # Without this, systemd itself would still tell everyone, for example in "systemctl status". A
+  # rule that names no interface is an error, and then D-Bus ignores the whole file.
+  local systemd=org.freedesktop.systemd1 kind
+  {
+    echo '<!DOCTYPE busconfig PUBLIC "-//freedesktop//DTD D-Bus Bus Configuration 1.0//EN"'
+    echo '  "http://www.freedesktop.org/standards/dbus/1.0/busconfig.dtd">'
+    echo '<busconfig><policy context="default">'
+    echo "  <deny send_destination=\"$systemd\" send_interface=\"$systemd.Manager\" send_member=\"GetUnitProcesses\"/>"
+    for kind in Service Slice Scope Socket Mount Swap; do
+      echo "  <deny send_destination=\"$systemd\" send_interface=\"$systemd.$kind\" send_member=\"GetProcesses\"/>"
+    done
+    echo '</policy></busconfig>'
+  } > /etc/dbus-1/system.d/sleipnr.conf
+  systemctl reload dbus.service
+}
+
+install_networks() {
+  printf '%s' "$NETWORK" > "$work/network"
+  install -m 0755 "$work/network" /usr/local/sbin/sleipnr-network
+  cat > /etc/systemd/system/sleipnr-network@.service << 'UNIT'
+[Unit]
+Description=Private network of %i
+Wants=network-online.target
+After=network-online.target
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/sleipnr-network %i
+ExecReload=/usr/local/sbin/sleipnr-network %i
+UNIT
+  # The server looks up names on its own localhost, which a project can't reach. This address of AWS
+  # is the same on every server. It doesn't know the names of devices on the tailnet.
+  # /etc/resolv.conf leads to this file name, in a folder that each project sees this one instead of.
+  mkdir -p /etc/sleipnr/resolve
+  echo 'nameserver 169.254.169.253' > /etc/sleipnr/resolve/stub-resolv.conf
+  # That address doesn't know the server's own name either, and some programs look it up.
+  grep -q "[[:space:]]$(hostname)\$" /etc/hosts || echo "127.0.1.1 $(hostname)" >> /etc/hosts
+  # Two ways around a private network. cron runs programs outside of it: projects use systemd timers
+  # instead. And the server's own Tailscale makes connections for every account that can ask it.
+  # Tailscale takes this over at the next start of the server.
+  printf 'root\nubuntu\n' > /etc/cron.allow
+  mkdir -p /etc/systemd/system/tailscaled.service.d
+  cat > /etc/systemd/system/tailscaled.service.d/sleipnr.conf << 'CONF'
+[Service]
+RuntimeDirectoryMode=0700
+CONF
+}
+
+# Everything a project runs is started by its account's services, so it is enough to put those in
+# the project's network. Without the network they don't start at all.
+use_own_network() {
+  local project=$1 unit
+  unit=user@$(id -u "$project").service
+  mkdir -p "/etc/systemd/system/$unit.d"
+  cat > "/etc/systemd/system/$unit.d/sleipnr-network.conf" << CONF
+[Unit]
+Requires=sleipnr-network@$project.service
+After=sleipnr-network@$project.service
+[Service]
+NetworkNamespacePath=/run/netns/$project
+BindReadOnlyPaths=/etc/sleipnr/resolve:/run/systemd/resolve
+CONF
+  systemctl daemon-reload
+  systemctl reload-or-restart "sleipnr-network@$project.service"
+}
+
 # One file for all projects. %u is the account, so p1's Rex is called dev1-p1 on the tailnet.
 # Only the device's owner may connect. Never add an option that lets in anyone else.
 configure_rex() {
@@ -109,10 +182,16 @@ CONF
 # the service at boot as well keeps the project reachable after a pause. A Rex that already runs is
 # left alone, because a restart closes its programs. It gets new settings after the next pause.
 start_rex() {
-  local project=$1
-  sudo -H -u "$project" XDG_RUNTIME_DIR="/run/user/$(id -u "$project")" bash -euo pipefail -c '
-    systemctl --user daemon-reload
-    systemctl --user -q enable --now rex.socket rex.service'
+  local project=$1 account services
+  account=$(id -u "$project")
+  services=(sudo -H -u "$project" XDG_RUNTIME_DIR="/run/user/$account" systemctl --user --quiet)
+  # Gives the account's services their newest rules, and returns once they are ready. Those of a
+  # new account are still starting.
+  if ! "${services[@]}" is-active rex.service 2> /dev/null; then
+    systemctl restart "user@$account.service"
+  fi
+  "${services[@]}" daemon-reload
+  "${services[@]}" enable --now rex.socket rex.service
 }
 
 # Runs as the project's account, so everything it makes belongs to that account.
@@ -147,6 +226,7 @@ add_project() {
   id "$project" > /dev/null 2>&1 || sleipnr-add-project "$project"
   runuser -u "$project" -- env HOME="/home/$project" \
     bash -euo pipefail -c "$(declare -f prepare_home); prepare_home"
+  use_own_network "$project"
   start_rex "$project"
   echo "Project account $project is ready."
 }
@@ -162,6 +242,8 @@ main() {
   install_software
   install_idle_check
   install_claude_login
+  hide_programs
+  install_networks
   configure_rex "$server"
   for project in "$@"; do add_project "$project"; done
   # Written last: the wizard takes it as proof that all of the above is done.

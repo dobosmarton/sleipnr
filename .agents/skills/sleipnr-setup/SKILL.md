@@ -52,7 +52,7 @@ Edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. It doe
 1. **Look for work that exists only there.** The server must be awake for this. Starting it costs money, so ask first. Then run this once per project:
 
    ```bash
-   ssh p1@NAME bash -s < .agents/skills/sleipnr-setup/scripts/unsaved-work.sh
+   uv run infra/server.py shell private/NAME.json p1 < .agents/skills/sleipnr-setup/scripts/unsaved-work.sh
    ```
 
    Done when the pilot has heard the result for every project and saved what they want to keep.
@@ -69,6 +69,6 @@ Edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. It doe
 |---|---|
 | Tailscale access token | The pilot deletes it on the [Keys page](https://console.tailscale.com/admin/settings/keys) right away: it can do everything they can |
 | Tailscale key | The pilot deletes it under [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) and runs `setup` again |
-| Claude token | The pilot runs `ssh -t p1@NAME sleipnr-claude-login` in the Terminal app for a new one. The old one works until it is revoked or a year is over. Anthropic documents no way to revoke it: look under Settings > Claude Code in claude.ai, and if it isn't there, ask Anthropic's support |
+| Claude token | The pilot runs `uv run infra/server.py shell private/NAME.json p1` in the Terminal app, and there `sleipnr-claude-login`, for a new one. The old one works until it is revoked or a year is over. Anthropic documents no way to revoke it: look under Settings > Claude Code in claude.ai, and if it isn't there, ask Anthropic's support |
 | Wake secret | `uv run infra/wake.py renew private/NAME.json`, after a yes. Then tap **Sleipnr Wake** on the iPhone |
 | Sign-in link | Stop the wizard with Ctrl-C and run it again. Then look for unknown devices on the [Machines page](https://login.tailscale.com/admin/machines) |

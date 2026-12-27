@@ -9,13 +9,13 @@ from pathlib import Path
 from time import sleep
 
 import pytest
-from fakes import DEV1, FakeAws, FakeScreen, config_with, device, tailnet_with
-from lib import rex, servers, wake_service
+from fakes import DEV1, LINK, FakeAws, FakeScreen, config_with, device, tailnet_with
+from lib import facts, rex, servers, wake_service
 from lib.aws import Aws, AwsError
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
-from lib.devices import DeviceError, Tailnet
-from lib.facts import Facts
+from lib.devices import Device, DeviceError, Tailnet
+from lib.facts import Facts, FactsError
 from lib.screen import StoppedError
 from lib.step import NotYetError, WaitingError
 from lib.tailscale_api import KeyRefusedError, ListedDevice, Response, TailnetApi
@@ -53,7 +53,7 @@ def use_aws(monkeypatch: pytest.MonkeyPatch) -> UseAws:
 
 
 def use_tailnet(monkeypatch: pytest.MonkeyPatch, tailnet: Tailnet) -> None:
-    for module in (network, machine, apps, servers, context_module):
+    for module in (network, machine, apps, servers, facts, context_module):
         monkeypatch.setattr(module, "read_tailnet", lambda: tailnet)
 
 
@@ -284,8 +284,8 @@ class TestClaude:
     ) -> None:
         both = DEV1.model_copy(update={"projects": ["p1", "p2"]})
         context.files.save_server(both)
-        facts = Facts(frozenset({"claude p1"}))
-        monkeypatch.setattr(Context, "facts", lambda _self: facts)
+        found = Facts(frozenset({"claude p1"}))
+        monkeypatch.setattr(Context, "facts", lambda _self: found)
         with pytest.raises(NotYetError, match="p2"):
             apps.check_claude(context)
 
@@ -296,58 +296,71 @@ class FakeRex:
 
     screen: FakeScreen
     remote_control: bool = False
-    hosts: dict[str, str] = field(default_factory=dict)
+    # What is in the Mac app's own list. You add to it as soon as you were asked to.
+    hosts: list[str] = field(default_factory=list)
 
-    def is_connected(self, _platform: str, _address: str | None = None) -> bool:
+    def answers(self, _address: str) -> bool:
         return True
+
+    def is_connected(self, platform: str, address: str | None = None) -> bool:
+        if platform == "ios" or address is None:
+            return True
+        asked = any(address in text for text in self.screen.shown)
+        return asked or address in self.hosts
 
     def refuses_actions(self, _platform: str, _address: str | None = None) -> bool:
         asked = any("Remote Control off" in text for text in self.screen.shown)
         return asked or not self.remote_control
 
-    def knows_host(self, address: str) -> bool:
-        return address in self.hosts.values()
-
-    def add_host(self, label: str, address: str) -> None:
-        self.hosts[label] = address
-
 
 @pytest.fixture
 def app(screen: FakeScreen, monkeypatch: pytest.MonkeyPatch) -> FakeRex:
     fake = FakeRex(screen)
-    for name in ("is_connected", "refuses_actions", "knows_host", "add_host"):
+    for name in ("answers", "is_connected", "refuses_actions"):
         monkeypatch.setattr(rex, name, getattr(fake, name))
     monkeypatch.setattr(rex, "show_pairing_code", lambda _address: None)
     monkeypatch.setattr(subprocess, "run", lambda *_args, **_options: None)
-    use_tailnet(monkeypatch, tailnet_with(device("dev1-p1", [])))
+    monkeypatch.setattr(apps, "CONNECTS_WITHIN_MINUTES", 0.001)
+    monkeypatch.setattr("lib.common.LOOK_EVERY_SECONDS", 0.01)
+    dev1 = device("dev1", ["tag:server"])
+    use_tailnet(monkeypatch, tailnet_with(dev1, device("dev1-p1", [])))
     return fake
 
 
 class TestRex:
-    def test_the_mac_app_needs_nothing_from_you(
+    @pytest.mark.usefixtures("app")
+    def test_you_add_a_project_that_the_mac_app_does_not_have(
+        self, context: Context, screen: FakeScreen
+    ) -> None:
+        apps.connect_mac_app(context)
+        assert ["Add Remote Host" in text for text in screen.shown] == [True]
+        assert apps.check_mac_app(context) == "is connected to p1"
+
+    def test_a_project_that_the_mac_app_has_needs_nothing_from_you(
         self, context: Context, screen: FakeScreen, app: FakeRex
     ) -> None:
+        app.hosts = ["https://dev1-p1.example.ts.net"]
         apps.connect_mac_app(context)
-        assert app.hosts == {"dev1-p1": "https://dev1-p1.example.ts.net"}
         assert screen.shown == []
 
-    def test_a_host_that_is_there_is_not_added_again(
-        self, context: Context, app: FakeRex
+    @pytest.mark.usefixtures("app")
+    def test_a_project_that_does_not_answer_is_not_blamed_on_the_app(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        app.hosts = {"my name for it": "https://dev1-p1.example.ts.net"}
-        apps.connect_mac_app(context)
-        assert list(app.hosts) == ["my name for it"]
+        monkeypatch.setattr(rex, "answers", lambda _address: False)
+        with pytest.raises(NotYetError, match="p1 doesn't answer"):
+            apps.check_mac_app(context)
 
     def test_remote_control_is_asked_for_only_if_it_is_on(
         self, context: Context, screen: FakeScreen, app: FakeRex
     ) -> None:
         app.remote_control = True
-        app.hosts = {"dev1-p1": "https://dev1-p1.example.ts.net"}
+        app.hosts = ["https://dev1-p1.example.ts.net"]
         with pytest.raises(NotYetError, match="Remote Control is on"):
             apps.check_mac_app(context)
         apps.connect_mac_app(context)
         assert ["Client Info" in text for text in screen.shown] == [True]
-        assert apps.check_mac_app(context) == "knows p1"
+        assert apps.check_mac_app(context) == "is connected to p1"
 
     def test_the_iphone_is_tested_the_same_way(
         self,
@@ -366,8 +379,8 @@ class TestRex:
     def test_the_app_must_know_the_full_address(
         self, context: Context, app: FakeRex
     ) -> None:
-        app.hosts = {"dev1-p1": "https://dev1-p1"}
-        with pytest.raises(NotYetError, match="doesn't know p1"):
+        app.hosts = ["https://dev1-p1"]
+        with pytest.raises(NotYetError, match="isn't connected to p1"):
             apps.check_mac_app(context)
 
 
@@ -417,6 +430,30 @@ class TestLookingInside:
         use_tailnet(monkeypatch, asleep)
         with pytest.raises(AsleepError, match="asleep"):
             context.facts()
+
+    def test_only_setup_opens_the_page_when_tailscale_asks(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def server_answers(
+            _device: Device,
+            _script: str,
+            _arguments: Sequence[str],
+            show: Callable[[str], None],
+            sign_in: Callable[[str], None],
+        ) -> bool:
+            sign_in(LINK)
+            show("claude p1\n")
+            return True
+
+        use_tailnet(monkeypatch, tailnet_with(device("dev1", ["tag:server"])))
+        monkeypatch.setattr(facts, "run_on_server", server_answers)
+        with pytest.raises(FactsError, match="once a day"):
+            context.facts()
+
+        opened: list[str] = []
+        in_setup = Context(context.screen, context.files, confirm=opened.append)
+        assert in_setup.facts().has_claude("p1")
+        assert opened == [LINK]
 
     def test_what_comes_later_says_what_it_waits_for(self, context: Context) -> None:
         context.files.tailnet_path.unlink()

@@ -61,7 +61,7 @@ def parse[T: BaseModel](model: type[T], text: str) -> T:
         raise InfraError(f"Got an answer that is not a {model.__name__}.") from None
 
 
-def wait_for[T](what: str, look: Callable[[], T | None], minutes: int = 15) -> T:
+def wait_for[T](what: str, look: Callable[[], T | None], minutes: float = 15) -> T:
     deadline = time.monotonic() + minutes * 60
     with working(f"Waiting for {what}"):
         while time.monotonic() < deadline:
@@ -72,7 +72,7 @@ def wait_for[T](what: str, look: Callable[[], T | None], minutes: int = 15) -> T
     raise WaitError(f"Gave up after {minutes} minutes waiting for {what}.")
 
 
-def wait_until(what: str, is_so: Callable[[], bool], minutes: int = 15) -> None:
+def wait_until(what: str, is_so: Callable[[], bool], minutes: float = 15) -> None:
     wait_for(what, lambda: is_so() or None, minutes)
 
 

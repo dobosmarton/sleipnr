@@ -22,14 +22,31 @@ as() { sudo -H -u "$1" -- "${@:2}"; }
 # For commands that talk to the project's own Rex or service manager.
 in_session() { as "$1" env XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" "${@:2}"; }
 service_is() { in_session "$1" systemctl --user "is-$2" rex.service; }
+rex_process() { in_session "$1" systemctl --user show -p MainPID --value rex.service; }
 only_owner_may_connect() {
   local pid options
-  pid=$(in_session "$1" systemctl --user show -p MainPID --value rex.service)
+  pid=$(rex_process "$1")
   options=$(tr '\0' ' ' < "/proc/$pid/cmdline") &&
     [[ $options == *" --tailscale "* && $options != *allow* && $options != *tag* ]]
 }
+# Runs a command where the project's programs run. They have a view and a network of their own.
+inside() {
+  local pid
+  pid=$(rex_process "$1") && [ "$pid" -gt 0 ] &&
+    nsenter --mount --net --target "$pid" runuser -u "$1" -- "${@:2}"
+}
+sees_only_itself() { inside "$1" test -e /proc/self && ! inside "$1" test -e /proc/1; }
+# The admin may ask, which proves that the question is right.
+systemd_tells_nothing() {
+  local systemd=org.freedesktop.systemd1 ask
+  ask=(busctl call "$systemd" /org/freedesktop/systemd1)
+  local all=("${ask[@]}" "$systemd.Manager" GetUnitProcesses s cron.service)
+  local one=("${ask[@]}/unit/cron_2eservice" "$systemd.Service" GetProcesses)
+  "${all[@]}" && refused "$1" "${all[@]}" && "${one[@]}" && refused "$1" "${one[@]}"
+}
 # The first command proves that the account works, so a missing account doesn't look like a refusal.
 refused() { as "$1" true && ! as "$@"; }
+no_cron() { grep -q 'not allowed to use this program' <<< "$(as "$1" crontab -l 2>&1)"; }
 inactive() { [ "$(systemctl is-active "$1")" = inactive ]; }
 not_at_boot() { ! systemctl is-enabled "$1"; }
 installed() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1")" = installed ]; }
@@ -79,8 +96,39 @@ no_aws_credentials() {
     "$base/meta-data/iam/security-credentials/")
   [ "$code" = 404 ]
 }
-internet_works() { timeout 5 bash -c '< /dev/tcp/pkgs.tailscale.com/443'; }
-cannot_reach() { internet_works && ! timeout 4 bash -c "< /dev/tcp/$1/$2"; }
+INTERNET=(timeout 5 bash -c '< /dev/tcp/pkgs.tailscale.com/443')
+cannot_reach() { "${INTERNET[@]}" && ! timeout 4 bash -c "< /dev/tcp/$1/$2"; }
+knows_nothing_from_aws() {
+  inside "$1" "${INTERNET[@]}" && ! inside "$1" curl -s -m 3 http://169.254.169.254/
+}
+
+# Opens a small site on every address of one place, and looks for it from everywhere. It must open
+# at home, which proves that the site is there, and nowhere else. It ends with its standard input.
+SITE='import socket, sys
+site = socket.create_server(("", 0), family=socket.AF_INET6, dualstack_ipv6=True)
+print(site.getsockname()[1], flush=True)
+sys.stdin.read()'
+at() { if [ "$1" = server ]; then "${@:2}"; else inside "$@"; fi; }
+opens_only_at_home() {
+  local home=$1 port from to result
+  coproc site { at "$home" timeout 60 python3 -c "$SITE"; }
+  from=${site[0]} to=${site[1]}
+  read -r port <&"$from" && is_only_at_home "$port" "$@"
+  result=$?
+  exec {to}>&-
+  wait
+  return "$result"
+}
+is_only_at_home() {
+  local port=$1 home=$2 address addresses place
+  read -ra addresses <<< "localhost $(at "$home" hostname -I)"
+  for address in "${addresses[@]}"; do
+    at "$home" timeout 3 bash -c "< /dev/tcp/$address/$port" || return 1
+    for place in "${@:3}"; do
+      [ "$place" = "$home" ] || ! at "$place" timeout 3 bash -c "< /dev/tcp/$address/$port" || return 1
+    done
+  done
+}
 
 # An update is news, not a failure. Ubuntu refreshes its list of versions about once a day.
 show_version() {
@@ -107,6 +155,7 @@ main() {
   check "only Tailscale accepts connections" only_tailscale_listens
   check "the server has no AWS credentials" no_aws_credentials
   check "the server can't reach the Mac" cannot_reach "$mac" 22
+  check "no project reaches the server's own ports" opens_only_at_home server "$@"
 
   for package in rex claude-code; do
     check "$package is installed" installed "$package"
@@ -123,6 +172,14 @@ main() {
     check "$project makes private files" [ "$(as "$project" bash -lc umask)" = 0077 ]
     check "$project has no admin rights" refused "$project" sudo -n true
     check "$project can't open the admin's files" refused "$project" ls /home/ubuntu
+    check "$project sees only its own programs" sees_only_itself "$project"
+    check "systemd tells $project nothing about programs" systemd_tells_nothing "$project"
+    check "$project's sites open only in $project" opens_only_at_home "$project" server "$@"
+    check "$project reaches the internet" inside "$project" "${INTERNET[@]}"
+    check "$project knows the server's own name" inside "$project" getent hosts "$(hostname)"
+    check "$project can't ask AWS about the server" knows_nothing_from_aws "$project"
+    check "$project can't use the server's Tailscale" refused "$project" tailscale status
+    check "$project can't use cron, which runs outside its network" no_cron "$project"
     check "$project loads no claude.ai connectors" connectors_off "$project"
     check "$project's Claude reports to Rex" grep -q 'rex .*--agent claude' "/home/$project/.claude/settings.json"
     check "$project's Rex runs" service_is "$project" active

@@ -56,6 +56,8 @@ A page opens where the pilot signs the server in. The wizard approves only the d
 
 Takes a few minutes. Tailscale asks the pilot once per 12 hours to confirm the sign-in in the browser. "The signing key of … changed" is a reason to stop: check on the maker's site whether they announced a new key.
 
+On a server that already runs, the projects keep their old settings until the next pause and start. If Final check then fails on a test about a project's programs, sites or network, run `server.py stop` and `server.py start`, after a yes: this closes everything that runs.
+
 ## Projects
 
 One page per project. Each project's device belongs to the pilot and has **no tag**, unlike the server.
@@ -66,7 +68,7 @@ Per project: open the link, approve, copy the token from the window and paste it
 
 ## Rex on this Mac
 
-The wizard adds each project to the app by itself. It first tries a harmless action on the app. If the app accepts it, the pilot turns **Remote Control** off, or an agent on the server could use the app.
+The wizard first tries a harmless action on the app. If the app accepts it, the pilot turns **Remote Control** off, or an agent on the server could use the app. Then the pilot adds each project that is missing: **Add Remote Host**, and paste the address that the wizard copied. Rex has no command for this, because `rex hosts add` never reaches the app. The step is done once the app is connected, so in `status` it is open while Rex is closed.
 
 ## Rex on your iPhone
 

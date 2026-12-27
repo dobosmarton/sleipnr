@@ -3,12 +3,13 @@
 import os
 import subprocess
 import sys
+from contextlib import suppress
 from dataclasses import dataclass
 from functools import partial
 from typing import Final
 
 from lib import rex
-from lib.common import InfraError, wait_until
+from lib.common import InfraError, WaitError, wait_until
 from lib.devices import find_project, online_server, read_tailnet
 from lib.remote import open_terminal
 from lib.servers import project_device
@@ -22,6 +23,7 @@ KEEPS_OUTPUT: Final = {
     "CLAUDECODE": "Claude Code",
     "PARADEV_TERMINAL_ID": "Paradev",
 }
+CONNECTS_WITHIN_MINUTES: Final = 0.25
 
 
 # --- Claude ---
@@ -84,13 +86,17 @@ def address_of(context: Context, project: str) -> str:
 
 
 def check_mac_app(context: Context) -> str:
+    context.require_awake()
     projects = context.server().projects
     for project in projects:
-        if not rex.knows_host(address_of(context, project)):
-            raise NotYetError(f"It doesn't know {project} yet.")
+        address = address_of(context, project)
+        if not rex.answers(address):
+            raise NotYetError(f"{project} doesn't answer yet.")
+        if not rex.is_connected(MAC.platform, address):
+            raise NotYetError(f"It isn't connected to {project}, or it is closed.")
     if rex.is_connected(MAC.platform) and not rex.refuses_actions(MAC.platform):
         raise NotYetError("Remote Control is on: an agent on the server could use it.")
-    return f"knows {', '.join(projects)}"
+    return f"is connected to {', '.join(projects)}"
 
 
 def keep_agents_out(context: Context, app: App, address: str | None = None) -> None:
@@ -111,8 +117,30 @@ def connect_mac_app(context: Context) -> None:
     keep_agents_out(context, MAC)
     for project in context.server().projects:
         address = address_of(context, project)
-        if not rex.knows_host(address):
-            rex.add_host(project_device(context.server(), project), address)
+        wait_until(f"{project} to answer", partial(rex.answers, address))
+        if not connects_by_itself(address):
+            add_to_mac_app(context, project, address)
+
+
+def connects_by_itself(address: str) -> bool:
+    """The app does so for every host in its own list. Nothing else can read that list."""
+    is_connected = partial(rex.is_connected, MAC.platform, address)
+    with suppress(WaitError):
+        wait_until("Rex to connect", is_connected, CONNECTS_WITHIN_MINUTES)
+        return True
+    return False
+
+
+def add_to_mac_app(context: Context, project: str, address: str) -> None:
+    """Rex has no command for this: its "rex hosts add" never reaches the app."""
+    subprocess.run(["pbcopy"], input=address, text=True, check=True)
+    context.screen.your_turn(
+        f"Add {project} to Rex on this Mac. Click the session name at the top left, "
+        "choose Add Remote Host, and paste the address with Cmd-V. The wizard has "
+        f"copied it for you:\n{address}"
+    )
+    is_connected = partial(rex.is_connected, MAC.platform, address)
+    wait_until(f"Rex to open {project}", is_connected)
 
 
 def check_phone_app(context: Context) -> str:

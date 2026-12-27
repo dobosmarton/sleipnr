@@ -35,6 +35,8 @@ class AsleepError(InfraError):
 class Context:
     screen: Screen
     files: ConfigFiles
+    # What happens when Tailscale asks you to confirm your sign-in. Only setup asks you.
+    confirm: Callable[[str], None] = facts.open_no_page
     _api: TailnetApi | None = field(default=None, repr=False)
     _api_ends: float = 0
     # Checks run at the same time, and macOS should ask for the key only once.
@@ -95,14 +97,17 @@ class Context:
                 Aws(server.admin_profile, server.region)(["sts", "get-caller-identity"])
             self._is_renewed = True
 
-    def facts(self) -> Facts:
-        server, phone = self.server(), self.tailnet().phone
+    def require_awake(self) -> None:
+        server = self.server()
         device = find_server(self.network(), server.name)
         if device is None:
             raise WaitingError(f"This comes after {server.name} has joined.")
         if not device.online:
             raise AsleepError(f"{server.name} is asleep. This shows only when awake.")
-        return facts.look(server, phone)
+
+    def facts(self) -> Facts:
+        self.require_awake()
+        return facts.look(self.server(), self.tailnet().phone, self.confirm)
 
     def with_new_sign_in(self, deploy: Callable[[], None]) -> None:
         """Run it, and once more after a new sign-in if the old one is the problem."""

@@ -33,11 +33,19 @@ from lib.devices import (
     read_tailnet,
 )
 from lib.progress import working, your_turn
-from lib.remote import run_on_server
+from lib.remote import ADMIN, open_terminal, run_on_server
 from lib.server_config import Server
 
 SETUP_PORT: Final = 22
 REX_PORT: Final = 443
+SHELL: Final = ("bash", "-l")
+# Started by the account's own services, so it is in the project's network and sees what
+# the project's programs see.
+PROJECT_SHELL: Final = (
+    *("systemd-run", "--user", "--quiet", "--collect"),
+    *("--pty", "--pipe"),  # a terminal if there is one, and otherwise a plain pipe
+    *("--property=UMask=0077", *SHELL),
+)
 REX_STATUS: Final = """
 sudo -H -u "$1" XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" rex server status --json
 """
@@ -164,6 +172,18 @@ def join(aws: RunAws, server: Server, approve: Approve | None = None) -> None:
     print(f"{server.name} is on the tailnet.")
 
 
+def open_shell(server: Server, account: str) -> None:
+    """Unlike plain ssh, this also trusts a server that was built again.
+
+    Its identity comes from Tailscale, not from what this Mac remembers.
+    """
+    accounts = [*server.projects, ADMIN]
+    if account not in accounts:
+        raise ServerError(f"{server.name} has no {account}. It has: {accounts}")
+    command = SHELL if account == ADMIN else PROJECT_SHELL
+    open_terminal(online_server(read_tailnet(), server.name), account, command)
+
+
 def read_script(name: str) -> str:
     return (FOR_SERVER / name).read_text()
 
@@ -173,6 +193,7 @@ def setup_script(server: Server) -> tuple[str, str]:
     parts = {
         "IDLE_CHECK": read_script("idle.sh"),
         "CLAUDE_LOGIN": read_script("claude_login.sh"),
+        "NETWORK": read_script("network.sh"),
     }
     values = "".join(f"{name}={shlex.quote(text)}\n" for name, text in parts.items())
     script = values + read_script("setup.sh")

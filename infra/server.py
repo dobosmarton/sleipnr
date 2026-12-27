@@ -3,11 +3,12 @@
   uv run infra/server.py plan  private/dev1.json   show what AWS would change; changes nothing
   uv run infra/server.py apply private/dev1.json   create or update the server; AWS charges for it
   uv run infra/server.py join  private/dev1.json   open the server's Tailscale sign-in page
-  uv run infra/server.py setup private/dev1.json   install or upgrade the software, make the accounts
+  uv run infra/server.py setup private/dev1.json   install or upgrade the software, prepare the projects
   uv run infra/server.py connect private/dev1.json put each project's Rex on the tailnet
   uv run infra/server.py check private/dev1.json   test that the server is complete and closed
   uv run infra/server.py stop  private/dev1.json   pause it; this closes everything that runs
   uv run infra/server.py start private/dev1.json   start it again
+  uv run infra/server.py shell private/dev1.json p1  open a terminal there, as p1 or as ubuntu
 
 For a new server, run apply, join, setup, connect and check in this order. Each can be repeated.
 connect prints what to do in the tailnet config before check can pass.
@@ -25,6 +26,10 @@ from lib.server_config import Server
 
 
 def run(arguments: Sequence[str]) -> None:
+    if len(arguments) == 3 and arguments[0] == "shell":
+        _, path, account = arguments
+        servers.open_shell(read_config(Server, Path(path)), account)
+        return
     if len(arguments) != 2:
         raise ConfigError(__doc__ or "")
     command, path = arguments

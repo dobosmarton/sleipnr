@@ -150,3 +150,32 @@ class TestConnectingAProject:
             now.append(tailnet_with(host, device("dev1-p1", [])))
 
         assert servers.connect_project(DEV1, "p1", approve).name == "dev1-p1"
+
+
+class TestOpenShell:
+    @pytest.mark.parametrize(
+        ("account", "command"),
+        [("p1", servers.PROJECT_SHELL), ("ubuntu", servers.SHELL)],
+    )
+    def test_a_project_shell_opens_in_the_projects_network(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        account: str,
+        command: tuple[str, ...],
+    ) -> None:
+        dev1 = device("dev1", ["tag:server"])
+        opened: list[tuple[object, ...]] = []
+        monkeypatch.setattr(servers, "read_tailnet", lambda: tailnet_with(dev1))
+        monkeypatch.setattr(
+            servers, "open_terminal", lambda *asked: opened.append(asked)
+        )
+        servers.open_shell(DEV1, account)
+        assert opened == [(dev1, account, command)]
+
+    def test_a_project_shell_also_takes_a_script(self) -> None:
+        """With --pty alone, a script on standard input would wait forever."""
+        assert {"--pty", "--pipe"} <= set(servers.PROJECT_SHELL)
+
+    def test_an_unknown_account_is_refused(self) -> None:
+        with pytest.raises(InfraError, match="no root"):
+            servers.open_shell(DEV1, "root")

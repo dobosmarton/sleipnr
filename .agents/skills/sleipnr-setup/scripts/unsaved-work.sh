@@ -2,7 +2,7 @@
 # Lists the work that exists only on the server. It runs there, as a project's account, and
 # only looks:
 #
-#   ssh p1@dev1 bash -s < .agents/skills/sleipnr-setup/scripts/unsaved-work.sh
+#   uv run infra/server.py shell private/dev1.json p1 < .agents/skills/sleipnr-setup/scripts/unsaved-work.sh
 set -euo pipefail
 
 MOST_FILES=20

@@ -1,5 +1,6 @@
 """What the server itself says is already set up."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from lib.common import InfraError
@@ -27,19 +28,19 @@ class Facts:
         return f"phone {project}" in self.lines
 
 
-def _do_not_sign_in(_link: str) -> None:
+def open_no_page(_link: str) -> None:
     raise FactsError(
         "Tailscale asks you to confirm your sign-in, once a day. "
         "setup and server.py check open the page for that."
     )
 
 
-def look(server: Server, phone: str) -> Facts:
-    """Only looks, so it opens no page either."""
+def look(server: Server, phone: str, confirm: Callable[[str], None]) -> Facts:
+    """Tailscale may ask you to confirm your sign-in first. confirm gets the link."""
     device = online_server(read_tailnet(), server.name)
     lines: list[str] = []
     arguments = [phone, *server.projects]
     script = read_script("look.sh")
-    if not run_on_server(device, script, arguments, lines.append, _do_not_sign_in):
+    if not run_on_server(device, script, arguments, lines.append, confirm):
         raise FactsError(f"Could not look at {server.name}: {''.join(lines).strip()}")
     return Facts(frozenset(line.strip() for line in lines))

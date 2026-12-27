@@ -65,7 +65,7 @@ What needs you appears in a frame called **Your turn**, and questions are yellow
 | Software | Confirm your Tailscale sign-in. That lasts 12 hours |
 | Projects | Sign in on the page that opens, once per project |
 | Claude | Approve, then copy the token and paste it where it asks, once per project. It lasts a year |
-| Rex on this Mac | Nothing, unless the app accepts actions from others. Then turn **Remote Control** off |
+| Rex on this Mac | Once per project: choose **Add Remote Host** and paste the address that the wizard copied. Turn **Remote Control** off if the wizard asks |
 | Rex on your iPhone | Scan the code, open the project and leave Rex open. Turn **Remote Control** off if the wizard asks |
 | Waking from the Mac | Nothing |
 | The iPhone shortcut | Click **Add Shortcut** |
@@ -83,16 +83,31 @@ When iOS asks about **Sleipnr Wake**, choose **Always Allow**. That question sho
 
 Open Rex on the Mac or the iPhone. If the server sleeps, that wakes it. It is ready after about 20 seconds, and Rex reconnects by itself.
 
-**The server pauses itself** after 60 minutes without work. Work means that a terminal had input or output, or that the projects used more than 10% of one processor core. If nobody uses it after a start, for example because you only read an old conversation, it pauses after 15 minutes. Files stay, but running programs are closed. Starting it again took 14 to 24 seconds in our tests, and the projects were back on the tailnet without a new sign-in. Rex then reopens its tabs, and Claude Code comes back in the same conversation. Other programs, such as a dev server, have to be started again. To keep the server on while something runs quietly, connect as `ubuntu` and run `sudo touch /etc/sleipnr/keep-on`. Delete that file afterwards. `check` fails while it exists.
+**The server pauses itself** after 60 minutes without work. Work means that a terminal had input or output, or that the projects used more than 10% of one processor core. If nobody uses it after a start, for example because you only read an old conversation, it pauses after 15 minutes. Files stay, but running programs are closed. Starting it again took 14 to 24 seconds in our tests, and the projects were back on the tailnet without a new sign-in. Rex then reopens its tabs, and Claude Code comes back in the same conversation. Other programs, such as a dev server, have to be started again. To keep the server on while something runs quietly, open `server.py shell` as `ubuntu` and run `sudo touch /etc/sleipnr/keep-on`. Delete that file afterwards. `check` fails while it exists.
 
 Opening Rex just to read an old conversation also wakes the server.
+
+**Start Claude in a project folder,** such as one in `~/work`, and not in the home folder. In the home folder Claude asks **Trust this folder?** at every start, and Rex only reopens a conversation after somebody answered.
+
+**Open a project's site on your Mac.** If p1 runs a site on port 3000, this opens it in your browser as `localhost:3000`, until you press Ctrl-C. Put the name of your tailnet in the address:
+
+```bash
+"/Applications/Rex.app/Contents/Helpers/Rex Server.rex/Contents/MacOS/rex" \
+  -S https://dev1-p1.YOUR-TAILNET.ts.net forward open --port 3000 3000
+```
+
+`--port` is the port on your Mac. Choose another one if two projects use the same port.
+
+**Run something at fixed times:** use systemd timers in the project's account (`systemctl --user`). Projects can't use cron, because it runs programs outside the project's network.
 
 **If you lose the iPhone:** remove it from your Apple account and from the tailnet. Then run `uv run infra/wake.py renew private/dev1.json`. The old secret stops working at once, the Mac uses the new one by itself, and iCloud brings it to your next iPhone. There, `./sleipnr setup` doesn't notice that the automation is missing, so create it as before: Shortcuts, **Automation**, **App**, Rex, **Is Opened**, **Run Immediately**, **Sleipnr Wake**.
 
 ## Change something
 
 - **Add a project:** add `p2` to `projects` in `private/dev1.json` and run `./sleipnr setup`. Use these neutral names, because device names can end up in public certificate logs.
+- **A project's own tools,** such as languages and package managers, are not part of the setup. Each project installs what it needs in its own home, without admin rights. Ubuntu packages and Docker need those rights, so they don't work yet.
 - **Upgrade Rex and Claude Code:** run `uv run infra/server.py setup private/dev1.json`. It always installs the newest release of both. Claude Code comes from the `latest` channel, because `stable` is about a week behind and can lack the newest models. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
+- **Change how projects are kept apart:** change [`network.sh`](scripts/network.sh) or [`setup.sh`](scripts/setup.sh) and run `server.py setup`. A running project gets most of it only after the next pause and start, so `check` can fail until then.
 - **Get a larger or smaller server:** change `instance_type` in `private/dev1.json`, then run `server.py plan` and `server.py apply`. The wizard doesn't do this by itself, because AWS restarts the server.
 - **Change the first-boot script** in [`server.yaml`](aws/server.yaml): it runs once, so only new servers get the change. Applying it to an existing server still restarts that server.
 - **Change when the server pauses:** change `install_idle_check` in [`setup.sh`](scripts/setup.sh) and run `./sleipnr setup`. The server keeps running.
@@ -119,11 +134,12 @@ The wizard uses the same code as these commands. They are for daily changes, and
 | `server.py plan` | Shows what AWS would change | No. It makes a draft in AWS and deletes it again |
 | `server.py apply` | Creates or updates the server | Yes, and AWS charges for it |
 | `server.py join` | Connects a new server to the tailnet | Yes, once |
-| `server.py setup` | Installs or upgrades the software, adds missing project accounts and starts Rex for each | Yes |
+| `server.py setup` | Installs or upgrades the software, adds missing project accounts, gives each its own network and starts its Rex | Yes |
 | `server.py connect` | Connects each project's Rex to the tailnet and prints its address. Skips projects that are already online | Yes, once per project |
-| `server.py check` | Tests the firewall, the network, the accounts, the software and the connection to each project, and shows available updates | No |
+| `server.py check` | Tests the firewall, the network, the accounts, the software, the connection to each project and that the projects are kept apart. Shows available updates | No |
 | `server.py start` | Starts a paused server | Yes, and AWS charges for it |
 | `server.py stop` | Pauses the server and closes everything that runs on it | Yes |
+| `server.py shell` | Opens a terminal on the server, as `p1` or as `ubuntu`: `server.py shell private/dev1.json p1`. As `p1` you are in the project's network, so its `localhost` works. Plain `ssh` doesn't do that, and stops working after the server was built again | No |
 | `wake.py plan` | Shows what AWS would change for waking the server | No. It makes a draft in AWS and deletes it again |
 | `wake.py apply` | Creates or updates the wake function in AWS | Yes |
 | `wake.py renew` | The same with a new secret. The old one stops working | Yes |
@@ -179,6 +195,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`aws/access.yaml`](aws/access.yaml) | The two limited roles |
 | [`aws/stack-policy.json`](aws/stack-policy.json) | Stops an update from replacing or deleting the server |
 | [`scripts/setup.sh`](scripts/setup.sh) | Runs on the server: installs the software and prepares the accounts |
+| [`scripts/network.sh`](scripts/network.sh) | Runs on the server: gives each project its own network |
 | [`scripts/idle.sh`](scripts/idle.sh) | Runs on the server: pauses it when nobody works |
 | [`scripts/claude_login.sh`](scripts/claude_login.sh) | Runs on the server: saves a project's Claude token without showing it |
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
@@ -195,6 +212,9 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 - **A limited key.** The wizard's Tailscale key can change the rules and approve devices, but it can't invite people or create sign-in keys. It is in the Keychain, and macOS asks before each use.
 - **Your Claude token stays with you.** The wizard never sees it. You paste it into a program on the server.
 - **Known sources.** Rex and Claude Code come from their makers' signed package sources. `setup` stops if a signing key isn't the one written in the script.
+- **Programs stay private.** A project sees only its own running programs, not those of the other projects or of the server. Their arguments can hold a password.
+- **Networks stay private.** Each project has its own network with its own `localhost`, so two projects can both run a site on port 3000, and neither can open the other's. A project reaches the internet, but not the server, another project, the tailnet or AWS's facts about the server. Rex still opens a project's site as `localhost` on your Mac.
+- **No way around that network.** Projects can't use cron, which runs programs outside of it, or the server's own Tailscale, which makes connections for whoever asks. If a project's network can't start, its programs don't start either.
 - **Known server.** SSH only accepts the host keys that Tailscale reports for the server.
 - **Tailscale's sign-in links stay private.** They open in the browser and are never printed.
 - **Your devices stay yours.** `check` fails if a project can control a connected Rex app.
@@ -220,4 +240,8 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | Waking says `Refused.` | The secret is old. Run `wake.py phone`, wait a few minutes and tap **Sleipnr Wake** on the iPhone |
 | `The security token included in the request is invalid` in the stack's events | Your sign-in is too old for CloudFormation, although simple commands still work. Run `aws login --profile MY_PROFILE` |
 | `wake.py apply` failed the first time and now always fails | AWS keeps an empty stack called `wake-dev1` in the state `ROLLBACK_COMPLETE`. Check that it has no resources, delete it, and try again |
-| The server never pauses | Connect as `ubuntu` and run `journalctl -u sleipnr-idle`. Look for a `keep-on` file or an open terminal |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | You used plain `ssh`, and this Mac remembers the server from before it was built again. Use `server.py shell`, which asks Tailscale for the server's identity |
+| `FAIL  p1 sees only its own programs`, or `p1's sites open only in p1` | `setup` leaves a running Rex alone, so it still has its old settings. Run `server.py stop` and then `server.py start` |
+| Rex doesn't start for a project | Its services wait for its network. Open `server.py shell` as `ubuntu` and run `systemctl status sleipnr-network@p1` |
+| Claude doesn't come back after a pause | It probably waited at **Trust this folder?**, as described under [Daily use](#daily-use). The conversation is saved: run `claude --resume` to choose it |
+| The server never pauses | Open `server.py shell` as `ubuntu` and run `journalctl -u sleipnr-idle`. Look for a `keep-on` file or an open terminal |
