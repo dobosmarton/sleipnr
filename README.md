@@ -4,40 +4,41 @@ Run coding agents for several projects without worrying that one project's agent
 
 Each client gets a server of its own, in the client's own cloud. Each project on it gets a Linux account and a network of its own, with its own agent login. You reach the projects from your Mac and your iPhone over a private network, and nothing is open to the internet.
 
-**Status:** early trial. A wizard sets up one server at a time, from a Mac. So far it has set up one server from nothing, in about half an hour, and added a second project to it.
+**Status:** early trial. A wizard sets up one server at a time, from a Mac. So far it has set up one server from nothing, in about half an hour, and added a second project to it. The figure below shows the goal: a second client hasn't been tried yet.
 
 ## How it fits together
 
 ```mermaid
 flowchart LR
-    subgraph tailnet [One client's private network]
+    subgraph you [Your devices]
         mac[Mac]
         phone[iPhone]
-        subgraph server [One client's server]
-            admin[ubuntu: setup and repairs]
-            subgraph net1 [p1's own network]
-                p1[p1: agent, files, login]
-            end
-            subgraph net2 [p2's own network]
-                p2[p2: agent, files, login]
-            end
+    end
+    subgraph clientA [Client A: own AWS account and private network]
+        wakeA[Wake function]
+        subgraph serverA [Client A's server]
+            a1["Project p1<br/>own agent, files,<br/>login and network"]
+            a2["Project p2<br/>own agent, files,<br/>login and network"]
         end
     end
-    wake[Wake function in AWS]
-    internet((Internet))
-    mac -- setup, port 22 --> admin
-    mac -- Rex, port 443 --> p1
-    mac --> p2
-    phone -- Rex, port 443 --> p1
-    phone --> p2
-    mac -. opening Rex .-> wake
-    phone -.-> wake
-    wake -. starts .-> server
-    p1 --> internet
-    p2 --> internet
+    subgraph clientB [Client B: own AWS account and private network]
+        wakeB[Wake function]
+        subgraph serverB [Client B's server]
+            b1["Project p1<br/>own agent, files,<br/>login and network"]
+            b2["Project p2<br/>own agent, files,<br/>login and network"]
+        end
+    end
+    you -- Rex, while connected to A --> serverA
+    you -- Rex, while connected to B --> serverB
+    you -. opening Rex .-> wakeA
+    you -. opening Rex .-> wakeB
+    wakeA -. starts .-> serverA
+    wakeB -. starts .-> serverB
 ```
 
-Arrows show who starts a connection. A project can't start one to another project, the server, the Mac or the phone. Dotted arrows wake a sleeping server.
+- **One client at a time.** The Mac and the iPhone are connected to one client's network. To work for another client, switch the account in Tailscale.
+- **Arrows show who starts a connection.** None leads from one client to another. A project can reach the internet, but not another project, its server, the Mac or the phone.
+- **Dotted arrows wake sleeping servers.** Opening Rex wakes the servers of all clients. One that nobody uses pauses again after 15 minutes.
 
 | Part | What it does |
 |---|---|
