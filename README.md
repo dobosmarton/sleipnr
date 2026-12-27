@@ -10,21 +10,34 @@ Each client gets a server of its own, in the client's own cloud. Each project on
 
 ```mermaid
 flowchart LR
-    mac[Mac]
-    phone[Phone]
     subgraph tailnet [One client's private network]
+        mac[Mac]
+        phone[iPhone]
         subgraph server [One client's server]
-            admin[ubuntu: setup only]
-            p1[p1: agent, files, login, network]
-            p2[p2: agent, files, login, network]
+            admin[ubuntu: setup and repairs]
+            subgraph net1 [p1's own network]
+                p1[p1: agent, files, login]
+            end
+            subgraph net2 [p2's own network]
+                p2[p2: agent, files, login]
+            end
         end
     end
+    wake[Wake function in AWS]
+    internet((Internet))
     mac -- setup, port 22 --> admin
-    mac -- daily work, port 443 --> p1
+    mac -- Rex, port 443 --> p1
     mac --> p2
-    phone -- daily work, port 443 --> p1
+    phone -- Rex, port 443 --> p1
     phone --> p2
+    mac -. opening Rex .-> wake
+    phone -.-> wake
+    wake -. starts .-> server
+    p1 --> internet
+    p2 --> internet
 ```
+
+Arrows show who starts a connection. A project can't start one to another project, the server, the Mac or the phone. Dotted arrows wake a sleeping server.
 
 | Part | What it does |
 |---|---|
