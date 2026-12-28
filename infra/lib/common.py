@@ -19,6 +19,11 @@ LOOK_EVERY_SECONDS: Final = 5
 type ProjectName = Annotated[str, Field(pattern=r"^p[1-9][0-9]*$")]
 
 
+def file_account(project: str) -> str:
+    """The account of a project that can only exchange shared files."""
+    return f"{project}-files"
+
+
 class InfraError(Exception):
     """Something the person running the script has to act on."""
 

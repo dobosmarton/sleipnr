@@ -60,7 +60,7 @@ The server switches itself off after 60 minutes without work, so you pay for the
 Known gaps between projects of the same client:
 
 - Whoever gains full control of the server reaches every project on it.
-- Every program in a project's account can read that project's agent token.
+- Every program in a project's account can read that project's agent token, and the keys you share with it.
 
 There are no backups yet, so push your work.
 
@@ -72,7 +72,9 @@ There are no backups yet, so push your work.
 
 This walks you through everything, one step at a time, and does most of it itself. You can stop and continue whenever you like.
 
-**It brings your code along.** For each project, drag its folder into the window or paste its Git address. Your Mac fetches and sends it, so the server needs no key, not even for a private repository. Files that Git ignores, such as keys and data, stay on the Mac unless you name them.
+**It brings your code along.** For each project, drag its folder into the window or paste its Git address. Your Mac fetches and sends it, so the server needs no key, not even for a private repository.
+
+**It shares the keys and data that Git ignores.** You choose which. From then on they are the same on your Mac and on the server: save your `.env` here, and it is there a few seconds later. What the agent writes into shared data comes back to your Mac, and keys never do. So the server holds nothing that you can't replace, except work you haven't pushed. `./sleipnr files` changes the choice.
 
 `./sleipnr add` brings another project later, `./sleipnr status` shows what is done, and `./sleipnr remove` deletes everything again.
 

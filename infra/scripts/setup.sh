@@ -49,7 +49,21 @@ PIN
   dpkg-query -W -f 'Installed: ${Package} ${Version}\n' rex claude-code
 }
 
-# The texts of idle.sh, claude_login.sh and network.sh are in IDLE_CHECK, CLAUDE_LOGIN and NETWORK.
+# Tailscale SSH replaces ordinary SSH. The first boot turned that off, but cloud-init asks for it
+# again at every boot, and only a masked service doesn't start then.
+turn_off_ssh() {
+  systemctl mask -q --now ssh.socket ssh.service
+}
+
+# Amazon's images bring an agent that opens a root terminal for anyone with the full AWS sign-in,
+# without Tailscale. A disabled snap has no service left that could start.
+turn_off_amazon_agent() {
+  if systemctl is-enabled -q snap.amazon-ssm-agent.amazon-ssm-agent.service 2> /dev/null; then
+    snap disable amazon-ssm-agent
+  fi
+}
+
+# The texts of the other files are in variables: see setup_script in lib/servers.py.
 install_idle_check() {
   mkdir -p /etc/sleipnr
   cat > /etc/sleipnr/idle.conf << 'CONF'
@@ -143,9 +157,54 @@ UNIT
   cat > /etc/systemd/system/tailscaled.service.d/sleipnr.conf << 'CONF'
 [Service]
 RuntimeDirectoryMode=0700
+# Copying files and opening tunnels pass by an account's login program, so nobody may do either.
+Environment=TS_SSH_DISABLE_SFTP=true TS_SSH_DISABLE_FORWARDING=true
 CONF
-  # Tailscale does this itself from its next start on. A restart now would cut off this setup.
+  # All of this counts from Tailscale's next start on. A restart now would cut off this setup, so
+  # the wizard does that afterwards. This one can't wait.
   chmod 0700 /run/tailscale
+}
+
+# What lets the Mac exchange the files that a project shares, and nothing else. See file_door.py.
+install_file_exchange() {
+  local folder=/usr/local/lib/sleipnr
+  mkdir -p "$folder/lib" "$folder/empty" /etc/sleipnr/files
+  printf '%s' "$EXCHANGE" > "$folder/exchange.py"
+  printf '%s' "$SHARED_FOLDER" > "$folder/lib/shared_folder.py"
+  printf '%s' "$FRAMES" > "$folder/lib/frames.py"
+  printf '%s' "$FILE_DOOR" > "$work/file-door"
+  install -m 0755 "$work/file-door" /usr/local/bin/sleipnr-file-door
+  cat > /etc/systemd/user/sleipnr-files.socket << 'UNIT'
+[Unit]
+Description=Where the Mac asks for shared files
+[Socket]
+ListenStream=/run/sleipnr-files/%u/exchange
+SocketMode=0666
+Accept=yes
+[Install]
+WantedBy=sockets.target
+UNIT
+  cat > /etc/systemd/user/sleipnr-files@.service << UNIT
+[Unit]
+Description=Exchanges shared files with the Mac
+CollectMode=inactive-or-failed
+[Service]
+ExecStart=/usr/bin/python3 -Es $folder/exchange.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077
+UNIT
+}
+
+# Tailscale lets the Mac use this account without asking you to confirm it. So it has no shell, no
+# password and no group of the project. All it can reach is the socket in this folder.
+add_file_account() {
+  local project=$1 account=$1-files
+  id "$account" > /dev/null 2>&1 || useradd --system --user-group --no-create-home \
+    --home-dir /usr/local/lib/sleipnr/empty --shell /usr/local/bin/sleipnr-file-door "$account"
+  echo "d /run/sleipnr-files/$project 0750 $project $account" > "/etc/tmpfiles.d/sleipnr-files-$project.conf"
+  systemd-tmpfiles --create "/etc/tmpfiles.d/sleipnr-files-$project.conf"
 }
 
 # Everything a project runs is started by its account's services, so it is enough to put those in
@@ -182,7 +241,7 @@ CONF
 # Rex's own "server install" starts it only when somebody connects on the server itself. Starting
 # the service at boot as well keeps the project reachable after a pause. A Rex that already runs is
 # left alone, because a restart closes its programs. It gets new settings after the next pause.
-start_rex() {
+start_services() {
   local project=$1 account services
   account=$(id -u "$project")
   services=(sudo -H -u "$project" XDG_RUNTIME_DIR="/run/user/$account" systemctl --user --quiet)
@@ -192,7 +251,7 @@ start_rex() {
     systemctl restart "user@$account.service"
   fi
   "${services[@]}" daemon-reload
-  "${services[@]}" enable --now rex.socket rex.service
+  "${services[@]}" enable --now rex.socket rex.service sleipnr-files.socket
 }
 
 # Runs as the project's account, so everything it makes belongs to that account.
@@ -227,8 +286,9 @@ add_project() {
   id "$project" > /dev/null 2>&1 || sleipnr-add-project "$project"
   runuser -u "$project" -- env HOME="/home/$project" \
     bash -euo pipefail -c "$(declare -f prepare_home); prepare_home"
+  add_file_account "$project"
   use_own_network "$project"
-  start_rex "$project"
+  start_services "$project"
   echo "Project account $project is ready."
 }
 
@@ -241,10 +301,13 @@ main() {
 
   cloud-init status --wait > /dev/null
   install_software
+  turn_off_ssh
+  turn_off_amazon_agent
   install_idle_check
   install_claude_login
   hide_programs
   install_networks
+  install_file_exchange
   configure_rex "$server"
   for project in "$@"; do add_project "$project"; done
   # Written last: the wizard takes it as proof that all of the above is done.

@@ -1,19 +1,63 @@
 """The config file of one client's server, shared by all commands."""
 
-from pydantic import BaseModel, ConfigDict, Field
+from pathlib import Path
+from typing import Self
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from lib.common import ProjectName
+from lib.git import is_address
+from lib.shared_folder import EVERYTHING, Shared, is_hidden, is_plain
 
 
 class Source(BaseModel):
-    """Code that a project starts with. sources.py finds it, parcel.py packs it."""
+    """Code that a project starts with. sources.py finds it, parcel.py packs it.
+
+    Or a folder on this Mac that the project shares as a whole. shared_files is ["."] then.
+    """
 
     model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
 
     # A folder on this Mac, or a Git address.
     place: str = Field(min_length=1)
-    # Files that Git ignores, and that come along anyway.
+    # The folder on this Mac that has the files below. Only if place is an address.
+    folder: str | None = None
+    # Files and folders that Git ignores, and that the project gets anyway. What changes
+    # on the server stays there, so this is for keys.
     private_files: list[str] = []
+    # The same, but changes on the server come back.
+    shared_files: list[str] = []
+
+    @model_validator(mode="after")
+    def _names_are_safe(self) -> Self:
+        if self.is_whole:
+            if self.shared.names != (EVERYTHING,) or is_address(self.place):
+                raise ValueError('"." is for a folder on this Mac, without other names')
+            return self
+        for name in (*self.private_files, *self.shared_files):
+            if not is_plain(name):
+                raise ValueError(f"{name} is not a way to a file in the project")
+        for name in self.shared_files:
+            if is_hidden(name):
+                raise ValueError(f"{name} is hidden, so it belongs in private_files")
+        if self.shared.names and self.folder_here is None:
+            raise ValueError("these files need a folder on this Mac")
+        return self
+
+    @property
+    def is_whole(self) -> bool:
+        return EVERYTHING in self.shared_files
+
+    @property
+    def folder_here(self) -> Path | None:
+        """An address alone has no folder on this Mac."""
+        if self.folder:
+            return Path(self.folder)
+        return None if is_address(self.place) else Path(self.place)
+
+    @property
+    def shared(self) -> Shared:
+        return Shared(tuple(self.private_files), tuple(self.shared_files))
 
 
 class Server(BaseModel):
@@ -45,7 +89,16 @@ class Server(BaseModel):
             (project, source)
             for project in self.projects
             for source in self.sources.get(project, [])
+            if not source.is_whole
         ]
+
+    def sharing(self, project: str) -> list[Source]:
+        """What a project keeps in sync: files of its code, and whole folders."""
+        return [one for one in self.sources.get(project, []) if one.shared.names]
+
+    @property
+    def sharing_projects(self) -> list[ProjectName]:
+        return [project for project in self.projects if self.sharing(project)]
 
     @property
     def next_project(self) -> ProjectName:

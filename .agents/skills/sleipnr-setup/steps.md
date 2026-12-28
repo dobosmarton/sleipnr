@@ -12,7 +12,9 @@ Installs what is missing with Homebrew, after a yes.
 
 Name, number of projects, their code, size, region. The answers go into `private/NAME.json`. The number of projects and the size can change later. The disk and the name can't.
 
-For each project, the pilot drags in a folder or pastes a Git address. **Go through the ignored files together before they answer:** which of them does the project need on the server, and which hold keys or private data that the agent there could then read? What comes along otherwise is in [`infra/README.md`](../../../infra/README.md), under Bring your code.
+For each project, the pilot drags in a folder or pastes a Git address. After an address, the wizard also asks for what Git ignores: the pilot drags in their copy of the project, or only a file such as `.env` from any folder.
+
+**Go through the ignored files together before they answer.** The marks are only a suggestion. Which of them does the project need on the server, and which hold keys or private data that the agent there could then read? For a key, suggest one with fewer rights: `.env.sleipnr` next to `.env` reaches the server as its `.env`. Never open these files yourself. What comes along otherwise is in [`infra/README.md`](../../../infra/README.md), under Bring your code.
 
 ## AWS sign-in
 
@@ -52,6 +54,7 @@ A page opens where the pilot signs in and then clicks **Connect**. The wizard ap
 
 - **"… asks to join, but … was expected":** an unknown device is waiting. Look at it on the [Machines page](https://login.tailscale.com/admin/machines) together. Approve it only if the pilot knows what it is.
 - **"… that is offline":** an old server with this name is still listed. If it was removed, the pilot deletes its device there.
+- **The page was closed:** the pilot opens the link in the wizard's frame. A picture of that frame shows the link, so ask for the text around it instead.
 - **No page opens:** the first-boot script failed. `aws ec2 get-console-output` shows why. The output can hold a sign-in link, so quote only the error.
 
 ## Software
@@ -67,6 +70,15 @@ One page per project, where the pilot clicks **Connect**. Each project's device 
 ## Your code
 
 Nothing to do. The Mac packs each project and sends it to `~/work`. A folder that is already there is never changed. "Not on the server yet" on a server that worked before means that somebody renamed or deleted the folder there: ask the pilot before you have them run `setup`, which brings the old copy from the Mac again.
+
+## Shared files
+
+Keeps the chosen files the same on the Mac and on the server, through an account per project that can do nothing else. The first time, the wizard restarts Tailscale on the server, tests that account, and asks whether this Mac may use it without the confirmation every 12 hours. "Nothing is shared" is a normal result, and `./sleipnr files` changes the choice. It also shares a whole folder next to the code, for data that isn't inside a repository there.
+
+- **"… does not refuse this: …":** the account can do more than it should, so the wizard didn't give it the access. Find out why. Never add the project to `tested_file_accounts` by hand.
+- **"Not all files … are the same yet":** an agent or the pilot is probably writing to them. If it stays, run `uv run infra/files.py once private/NAME.json p1`, which says what is different.
+- **A file "isn't synced":** the reason is behind it. Most of the time it looks like a program, or is a kind of file that the folder on the Mac didn't have. If the pilot wants it, they copy it over with Git. "It is a link" pauses only what is behind the link: ask the agent to put the real file or folder back in its place.
+- **Nothing arrives in the background:** read `~/Library/Logs/sleipnr-files.log`. The program runs from this folder: after moving the repository, run `setup` again.
 
 ## Claude
 

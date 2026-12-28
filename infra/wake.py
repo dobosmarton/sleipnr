@@ -16,11 +16,12 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Final
 
-from lib import phone_list, shortcut, wake_service, watcher
+from lib import phone_list, shortcut, wake_service
 from lib.aws import describe, plan_template
 from lib.common import ConfigError, exit_code, read_config
 from lib.server_config import Server
 from lib.wake_service import NO_SECRET, Access
+from lib.watcher import watcher
 
 APPLIED: Final = "Applied. Next, run watch for this Mac and phone for your iPhone."
 
@@ -64,10 +65,10 @@ def run(arguments: Sequence[str]) -> None:
             prepare_phone(server)
         case "watch":
             wake_service.ready_access(server)
-            watcher.install(server, Path(path))
+            watcher(server, Path(path)).install()
             print(f"From now on, opening Rex on this Mac wakes {server.name}.")
         case "unwatch":
-            watcher.remove(server)
+            watcher(server, Path(path)).remove()
             print(f"Opening Rex on this Mac no longer wakes {server.name}.")
         case "now":
             print(wake_service.wake_up(wake_service.ready_access(server)))

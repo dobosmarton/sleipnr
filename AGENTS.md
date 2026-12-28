@@ -9,7 +9,8 @@ Sleipnr is a general harness: it runs projects written in any language. It owns 
 - Nothing in this repository names a project's language or tool, or behaves differently because of one. What a project needs goes into the project's own repository.
 - The server gets only the packages that `tests/test_boundary.py` lists. Before you add one there, ask whether Sleipnr would need it with no project on the server.
 - A project's programs are started by its account's own services (`user@.service`), because these put them in the project's network and hide everyone else's programs. Start nothing for a project any other way: cron, `sudo -u p1` and plain SSH are outside. `server.py shell` goes in, and a test in `check.sh` looks from there with `inside`.
-- Code comes in through `lib/delivery.py`, and only its owner decides which ignored files come along. Setup never installs or runs what came in.
+- Code comes in through `lib/delivery.py`, without the files that Git ignores. Setup never installs or runs what came in.
+- Only its owner decides which ignored files a project shares. `lib/project_sync.py` keeps them the same on both sides. Never read the shared files of a real project: test with made-up ones. Keys go only to the server, and the Mac treats everything that comes back as untrusted.
 - If a project can't do something from its own account, solve it for every project or not at all.
 
 ## AWS
@@ -27,9 +28,11 @@ The AWS account uses the new AWS experience. These rules are shortened from AWS'
 
 ## Servers
 
-`./sleipnr` is the wizard for people: `setup`, `add`, `status` and `remove`. Run `status` freely. The person runs the others themselves, because they ask for sign-ins and keys. To help someone with them, use the skill in `.agents/skills/sleipnr-setup/`. Change it together with the wizard: `tests/test_skill.py` compares the two.
+`./sleipnr` is the wizard for people: `setup`, `add`, `files`, `status` and `remove`. Run `status` freely. The person runs the others themselves, because they ask for sign-ins and keys. To help someone with them, use the skill in `.agents/skills/sleipnr-setup/`. Change it together with the wizard: `tests/test_skill.py` compares the two.
 
 `infra/server.py` creates, sets up and tests a server from a config in `private/`. Do not change a server by hand: change the code and run it again. Run `plan` and `check` freely, but ask before `apply`, `setup`, `start` and `stop`. Never make a test in `infra/scripts/check.sh` weaker to get it to pass.
+
+`infra/files.py` syncs the shared files of a project. Ask before you run it. A project's file account (`p1-files`) works without the person's confirmation, so it must never be able to do anything but exchange the files on its list. Never weaken a test in `lib/door_test.py`, and never add to `tested_file_accounts` by hand.
 
 `infra/wake.py` wakes a server when Rex opens. Run its `plan` freely, but ask before every other command. Never print the secret, and never give the function more rights than starting that one server.
 
@@ -39,7 +42,7 @@ Access rules and device approval live in `infra/tailnet.py`, with real addresses
 
 ## Code
 
-In `infra/`, `wizard.py`, `server.py`, `tailnet.py` and `wake.py` are the commands, and none imports another. `steps/` holds the wizard's steps, and `lib/` what all commands share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. Each has its own test file, and what tests share is in `tests/fakes.py`.
+In `infra/`, `wizard.py`, `server.py`, `tailnet.py`, `wake.py` and `files.py` are the commands, and none imports another. `steps/` holds the wizard's steps, and `lib/` what all commands share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. `lib/shared_folder.py` and `lib/frames.py` run on both sides, so they need nothing but Python itself. Each has its own test file, and what tests share is in `tests/fakes.py`.
 
 Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
 

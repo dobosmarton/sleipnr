@@ -1,0 +1,170 @@
+"""Offline tests of the step that shares files: the order of what it does, and its limits."""
+
+from collections.abc import Callable
+from hashlib import sha256
+from pathlib import Path
+
+import pytest
+from fakes import DEV1, FakeScreen, config_with, device, tailnet_with
+from lib import launch_agent, servers
+from lib.common import InfraError
+from lib.comparison import Result
+from lib.config_files import ConfigFiles
+from lib.facts import Facts
+from lib.project_sync import shared_list
+from lib.screen import StoppedError
+from lib.server_config import Server, Source
+from lib.step import NotYetError
+from lib.tailnet_rules import closed_policy
+from lib.tailscale_api import Plan
+from steps import network, shared_files
+from steps.context import Context
+from steps.shared_files import check_files, share_files
+
+SAME = {"app": Result(same=2, different=0, refused={})}
+SHARING = DEV1.model_copy(
+    update={"sources": {"p1": [Source(place="/app", private_files=[".env"])]}}
+)
+
+
+@pytest.fixture
+def screen() -> FakeScreen:
+    return FakeScreen()
+
+
+@pytest.fixture
+def context(tmp_path: Path, screen: FakeScreen) -> Context:
+    files = ConfigFiles("dev1", tmp_path)
+    files.save_server(SHARING)
+    files.save_tailnet(config_with(1))
+    return Context(screen, files)
+
+
+@pytest.fixture
+def did(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the step did, in this order. Nothing real is reached."""
+    did: list[str] = []
+
+    def note[T](what: str, answer: T) -> Callable[..., T]:
+        def noted(*_all: object) -> T:
+            did.append(what)
+            return answer
+
+        return noted
+
+    tailnet = tailnet_with(device("dev1", ["tag:server"]))
+    monkeypatch.setattr(launch_agent, "AGENTS", tmp_path / "agents")
+    monkeypatch.setattr(launch_agent, "launchctl", lambda *_all: True)
+    monkeypatch.setattr(shared_files, "read_tailnet", lambda: tailnet)
+    monkeypatch.setattr(servers, "share", note("list", None))
+    monkeypatch.setattr(servers, "restart_tailscale", note("restart", None))
+    monkeypatch.setattr(shared_files, "possible_misuse", note("test", []))
+    monkeypatch.setattr(Context, "api", lambda _self: object())
+    plan = Plan(closed_policy(config_with(1)), ("ssh",), None)
+    monkeypatch.setattr(network, "make_plan", lambda *_all: plan)
+    monkeypatch.setattr(network, "apply_plan", note("rule", None))
+    monkeypatch.setattr(shared_files, "sync_now", note("sync", SAME))
+    monkeypatch.setattr(shared_files, "compare_now", lambda *_all: SAME)
+    return did
+
+
+def facts_of(server: Server) -> set[str]:
+    """What look.sh says about a server that has the newest list."""
+    here = shared_list(server, "p1")
+    lines = {"tailscale limited", f"shared p1 {sha256(here.encode()).hexdigest()}"}
+    assert Facts(frozenset(lines)).shares("p1", here)
+    return lines
+
+
+def use_facts(monkeypatch: pytest.MonkeyPatch, lines: set[str]) -> None:
+    monkeypatch.setattr(Context, "facts", lambda _self: Facts(frozenset(lines)))
+
+
+def trust(context: Context) -> None:
+    config = context.tailnet()
+    changed = config.model_copy(update={"tested_file_accounts": ["p1"]})
+    context.files.save_tailnet(changed)
+
+
+def test_on_a_new_server_the_rule_comes_only_after_the_test(
+    context: Context, did: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_facts(monkeypatch, set())
+    with pytest.raises(NotYetError):
+        check_files(context)
+    share_files(context)
+    assert did == ["list", "restart", "test", "rule", "sync"]
+    use_facts(monkeypatch, facts_of(SHARING))
+    assert check_files(context) == "app in p1: 2 files are the same on both sides"
+
+
+def test_without_your_yes_the_rules_stay(
+    context: Context,
+    screen: FakeScreen,
+    did: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    use_facts(monkeypatch, facts_of(SHARING))
+    screen.says_yes = False
+    with pytest.raises(StoppedError):
+        share_files(context)
+    assert did == []
+
+
+def test_an_account_that_can_do_more_gets_no_rule(
+    context: Context, did: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    use_facts(monkeypatch, facts_of(SHARING))
+    monkeypatch.setattr(shared_files, "possible_misuse", lambda *_all: ["tunnels"])
+    with pytest.raises(InfraError, match="does not refuse this: tunnels"):
+        share_files(context)
+    assert did == []
+    assert context.tailnet().tested_file_accounts == []
+
+
+def test_a_server_without_the_limits_is_tested_again(
+    context: Context, did: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trust(context)
+    use_facts(monkeypatch, facts_of(SHARING) - {"tailscale limited"})
+    share_files(context)
+    assert did == ["rule", "restart", "test", "rule", "sync"]
+
+
+def test_after_you_share_nothing_the_program_goes_and_the_server_knows(
+    context: Context, did: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trust(context)
+    use_facts(monkeypatch, facts_of(SHARING))
+    share_files(context)
+    assert list(launch_agent.AGENTS.iterdir()) != []
+    did.clear()
+    context.files.save_server(DEV1)
+    with pytest.raises(NotYetError, match="newest choice"):
+        check_files(context)
+    share_files(context)
+    assert did == ["list", "rule"]
+    assert context.tailnet().tested_file_accounts == []
+    assert list(launch_agent.AGENTS.iterdir()) == []
+
+
+@pytest.mark.usefixtures("did")
+def test_a_server_that_never_shared_anything_needs_nothing(
+    context: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    context.files.save_server(DEV1)
+    use_facts(monkeypatch, set())
+    assert "nothing is shared" in check_files(context)
+
+
+@pytest.mark.usefixtures("did")
+def test_files_that_differ_are_not_done(
+    context: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trust(context)
+    use_facts(monkeypatch, facts_of(SHARING))
+    share_files(context)
+    differ = {"app": Result(same=1, different=1, refused={})}
+    monkeypatch.setattr(shared_files, "compare_now", lambda *_all: differ)
+    with pytest.raises(NotYetError, match="Not all files"):
+        check_files(context)

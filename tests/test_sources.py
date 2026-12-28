@@ -7,7 +7,13 @@ from fakes import Repository
 from lib import sources
 from lib.git import GitError
 from lib.server_config import Source
-from lib.sources import SourceError, find_source, folder_name, ignored_files
+from lib.sources import (
+    SourceError,
+    find_source,
+    folder_name,
+    ignored_files,
+    tracked_at,
+)
 
 
 @pytest.fixture
@@ -114,3 +120,13 @@ def test_ignored_files_are_measured_and_grouped_if_they_share_a_name(
     app.write("ui/data/.DS_Store", "")
     found = {one.name: (len(one.paths), one.size) for one in ignored_files(app.folder)}
     assert found == {".env": (1, 5), "build": (2, 7), "ui/data": (1, 0)}
+
+
+def test_the_names_that_git_keeps_are_read_without_a_copy(tmp_path: Path) -> None:
+    app = Repository.create(tmp_path / "app")
+    app.write("web/new file", "")
+    app.write(".env", "")
+    app.commit()
+    tracked = tracked_at(str(app.folder))
+    assert {"kept.txt", "web/new file"} <= tracked
+    assert ".env" not in tracked

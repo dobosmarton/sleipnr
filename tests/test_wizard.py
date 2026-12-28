@@ -38,7 +38,8 @@ def test_anything_else_shows_how_to_use_it(arguments: list[str]) -> None:
 
 
 @pytest.mark.parametrize(
-    ("command", "opens"), [("setup", True), ("add", True), ("status", False)]
+    ("command", "opens"),
+    [("setup", True), ("add", True), ("files", True), ("status", False)],
 )
 def test_only_what_changes_something_may_open_a_sign_in_page(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, command: str, opens: bool
@@ -56,6 +57,7 @@ def test_only_what_changes_something_may_open_a_sign_in_page(
     monkeypatch.setattr(wizard, "show_status", lambda *_all: True)
     monkeypatch.setattr(machine, "final_check", lambda _context: None)
     monkeypatch.setattr(wizard, "add_project", lambda _context: None)
+    monkeypatch.setattr(wizard, "choose_again", lambda _context: None)
     wizard.run([command, "dev1"])
     assert (contexts[0].confirm is confirm_in_browser) is opens
 

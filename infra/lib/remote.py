@@ -8,10 +8,17 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO, Final
 
-from lib.devices import SIGN_IN_LINK, Device, open_link
-from lib.progress import your_turn
+from lib.devices import SIGN_IN_LINK, Device
+from lib.sign_in import open_sign_in_page
 
 ADMIN: Final = "ubuntu"
+# Our own ssh prints this once the server has let us in. Tailscale asks for a sign-in before
+# that, and nothing that runs on the server can say a word before it.
+CONNECTED: Final = "sleipnr is connected"
+SAY_WHEN_CONNECTED: Final = (
+    *("-o", "PermitLocalCommand=yes"),
+    *("-o", f"LocalCommand=echo {CONNECTED}"),
+)
 
 
 @contextmanager
@@ -32,6 +39,9 @@ def ssh_command(
         "UserKnownHostsFile": known_hosts,
         "StrictHostKeyChecking": "yes",
         "ConnectTimeout": 10,
+        # Notice within a minute that the server went to sleep.
+        "ServerAliveInterval": 15,
+        "ServerAliveCountMax": 3,
         "IdentitiesOnly": "yes",
         "IdentityFile": "/dev/null",
     }
@@ -44,8 +54,7 @@ def ssh_command(
 
 
 def confirm_in_browser(link: str) -> None:
-    open_link(link)
-    your_turn("Confirm the sign-in on the page that opened.")
+    open_sign_in_page(link, "Confirm the sign-in on the page that opened.")
 
 
 def show_output(
@@ -55,16 +64,19 @@ def show_output(
 ) -> None:
     """Pass on what the server says, but open Tailscale's sign-in link instead.
 
-    Tailscale's own lines start with "# " and come first. A link in any later line is
-    only text from the server, and is never opened.
+    A link in any later line is only text from the server, and is never opened. An agent
+    there could write one that lets its own device into your tailnet.
     """
-    signing_in = True
+    is_connected = False
     for line in lines:
-        signing_in = signing_in and line.startswith("# ")
-        if not signing_in:
+        if is_connected:
             show(line)
+        elif line.strip() == CONNECTED:
+            is_connected = True
         elif link := SIGN_IN_LINK.search(line):
             sign_in(link[0])
+        elif not line.startswith("# "):  # Tailscale's own lines, such as "Checked"
+            show(line)
 
 
 def print_line(line: str) -> None:
@@ -98,7 +110,7 @@ def send_to_server(
     with (
         known_hosts_of(device) as known_hosts,
         subprocess.Popen(
-            ssh_command(device, known_hosts, command, account),
+            _saying_when_connected(ssh_command(device, known_hosts, command, account)),
             stdin=source,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
@@ -111,6 +123,11 @@ def send_to_server(
             process.kill()  # it would wait for a sign-in that never comes
             raise
     return process.returncode == 0
+
+
+def _saying_when_connected(command: Sequence[str]) -> list[str]:
+    ssh, *rest = command
+    return [ssh, *SAY_WHEN_CONNECTED, *rest]
 
 
 def open_terminal(device: Device, account: str, command: Sequence[str]) -> bool:

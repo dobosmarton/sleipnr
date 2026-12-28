@@ -7,6 +7,11 @@ set -euo pipefail
 phone=$1
 shift
 [ ! -f /etc/sleipnr/setup ] || echo "setup $(cat /etc/sleipnr/setup)"
+# What Tailscale runs with now. A new setting counts only from its next start on.
+running=$(tr '\0' '\n' < "/proc/$(systemctl show -p MainPID --value tailscaled.service)/environ")
+if grep -qx TS_SSH_DISABLE_SFTP=true <<< "$running" && grep -qx TS_SSH_DISABLE_FORWARDING=true <<< "$running"; then
+  echo "tailscale limited"
+fi
 for project in "$@"; do
   if [[ $project == */* ]]; then
     [ ! -d "/home/${project%%/*}/work/${project#*/}" ] || echo "code $project"
@@ -14,6 +19,8 @@ for project in "$@"; do
   fi
   account=$(id -u "$project" 2> /dev/null) || continue
   [ ! -s "/home/$project/.config/sleipnr/claude.env" ] || echo "claude $project"
+  shared=/etc/sleipnr/files/$project.json
+  [ ! -f "$shared" ] || echo "shared $project $(sha256sum < "$shared" | cut -d' ' -f1)"
   # Rex writes down which device a request came from.
   ! journalctl "_UID=$account" -q --no-pager | grep -F " remote=$phone:" > /dev/null || echo "phone $project"
 done

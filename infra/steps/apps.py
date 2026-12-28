@@ -1,6 +1,5 @@
 """Steps for the agent and the apps: Claude's sign-in, and Rex on the Mac and iPhone."""
 
-import os
 import subprocess
 import sys
 from contextlib import suppress
@@ -14,15 +13,10 @@ from lib.devices import find_project, online_server, read_tailnet
 from lib.remote import open_terminal
 from lib.servers import project_device
 from lib.step import NotYetError, Step, WaitingError
+from lib.terminal import recorded_by
 
 from steps.context import Context
 
-# Programs that keep what their terminals show. The token appears on the screen once.
-KEEPS_OUTPUT: Final = {
-    "REX_BLOCK": "a Rex terminal",
-    "CLAUDECODE": "Claude Code",
-    "PARADEV_TERMINAL_ID": "Paradev",
-}
 CONNECTS_WITHIN_MINUTES: Final = 0.25
 
 
@@ -38,12 +32,11 @@ def check_claude(context: Context) -> str:
 
 
 def refuse_recorded_terminal() -> None:
-    for variable, program in KEEPS_OUTPUT.items():
-        if variable in os.environ:
-            raise InfraError(
-                f"Claude shows its token on the screen, and {program} saves what it "
-                "shows. Run the same command in a normal terminal, such as Terminal."
-            )
+    if program := recorded_by():
+        raise InfraError(
+            f"Claude shows its token on the screen, and {program} saves what it "
+            "shows. Run the same command in a normal terminal, such as Terminal."
+        )
     if not sys.stdin.isatty():
         raise InfraError("This step needs a normal terminal.")
 

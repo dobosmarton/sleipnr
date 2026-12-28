@@ -48,6 +48,11 @@ systemd_tells_nothing() {
 refused() { as "$1" true && ! as "$@"; }
 no_cron() { grep -q 'not allowed to use this program' <<< "$(as "$1" crontab -l 2>&1)"; }
 inactive() { [ "$(systemctl is-active "$1")" = inactive ]; }
+masked() { [ "$(systemctl is-enabled "$1")" = masked ]; }
+amazon_agent_off() {
+  [ -z "$(pgrep -u root -f '^/snap/amazon-ssm-agent/')" ] &&
+    ! systemctl is-enabled snap.amazon-ssm-agent.amazon-ssm-agent.service
+}
 not_at_boot() { ! systemctl is-enabled "$1"; }
 installed() { [ "$(dpkg-query -W -f '${db:Status-Status}' "$1")" = installed ]; }
 on_disk() { [ "$(stat -f -c %T "$1")" != tmpfs ]; }
@@ -98,6 +103,28 @@ no_aws_credentials() {
   [ "$code" = 404 ]
 }
 INTERNET=(timeout 5 bash -c '< /dev/tcp/pkgs.tailscale.com/443')
+# Both pass by an account's login program, so they would open what a file account keeps closed.
+no_ssh_extras() {
+  local running
+  running=$(tr '\0' '\n' < "/proc/$(systemctl show -p MainPID --value tailscaled.service)/environ") &&
+    grep -qx TS_SSH_DISABLE_SFTP=true <<< "$running" &&
+    grep -qx TS_SSH_DISABLE_FORWARDING=true <<< "$running"
+}
+# The way Tailscale starts a command. The exchange must answer, or a broken account would look safe.
+only_exchanges_files() {
+  local answer
+  answer=$(su -l "$1-files" -c 'echo a shell is open') &&
+    [ "$answer" = '{"sleipnr": "shared files"}' ]
+}
+has_no_other_rights() {
+  local account=$1-files
+  [ "$(id -Gn "$account")" = "$account" ] && refused "$account" sudo -n true &&
+    refused "$account" ls "/home/$1" && [ "$(passwd -S "$account" | cut -d' ' -f2)" = L ]
+}
+list_is_the_admins() {
+  local list=/etc/sleipnr/files/$1.json
+  [ ! -e "$list" ] || { mode_is "640 root" "$list" && refused "$1" test -w "$list"; }
+}
 cannot_reach() { "${INTERNET[@]}" && ! timeout 4 bash -c "< /dev/tcp/$1/$2"; }
 knows_nothing_from_aws() {
   inside "$1" "${INTERNET[@]}" && ! inside "$1" curl -s -m 3 http://169.254.169.254/
@@ -153,8 +180,13 @@ main() {
   check "the server pauses after 60 idle minutes" grep -qx IDLE_MINUTES=60 /etc/sleipnr/idle.conf
   check "a start that nobody uses ends after 15 minutes" grep -qx UNUSED_MINUTES=15 /etc/sleipnr/idle.conf
   check "nothing keeps the server on" test ! -e /etc/sleipnr/keep-on
-  for unit in ssh.socket ssh.service; do check "ordinary SSH is off ($unit)" inactive "$unit"; done
+  for unit in ssh.socket ssh.service; do
+    check "ordinary SSH is off ($unit)" inactive "$unit"
+    check "nothing can start it again ($unit)" masked "$unit"
+  done
+  check "Amazon's agent can't open terminals here" amazon_agent_off
   check "only Tailscale accepts connections" only_tailscale_listens
+  check "SSH opens no tunnels and copies no files" no_ssh_extras
   check "the server has no AWS credentials" no_aws_credentials
   check "the server can't reach the Mac" cannot_reach "$mac" 22
   check "no project reaches the server's own ports" opens_only_at_home server "$@"
@@ -182,6 +214,9 @@ main() {
     check "$project can't ask AWS about the server" knows_nothing_from_aws "$project"
     check "$project can't use the server's Tailscale" refused "$project" tailscale status
     check "$project can't use cron, which runs outside its network" no_cron "$project"
+    check "$project's file account only exchanges shared files" only_exchanges_files "$project"
+    check "$project's file account has no other rights" has_no_other_rights "$project"
+    check "$project can't change what is shared" list_is_the_admins "$project"
     check "$project loads no claude.ai connectors" connectors_off "$project"
     check "$project's Claude reports to Rex" grep -q 'rex .*--agent claude' "/home/$project/.claude/settings.json"
     check "$project's Rex runs" service_is "$project" active
@@ -189,7 +224,9 @@ main() {
     check "$project's Rex admits only its owner" only_owner_may_connect "$project"
     check_apps "$project"
     for other in "$@"; do
-      [ "$other" = "$project" ] || check "$project can't open $other's files" refused "$project" ls "/home/$other"
+      [ "$other" != "$project" ] || continue
+      check "$project can't open $other's files" refused "$project" ls "/home/$other"
+      check "$project can't exchange $other's files" refused "$project" ls "/run/sleipnr-files/$other"
     done
   done
   return "$failed"

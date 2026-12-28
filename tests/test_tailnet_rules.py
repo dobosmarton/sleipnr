@@ -66,9 +66,26 @@ class TestPolicy:
 
     def test_a_project_without_an_address_gets_an_account_but_no_access(self) -> None:
         policy = build_policy(config_with(0))
-        assert policy["ssh"][0]["users"] == ["ubuntu", "p1"]
+        assert policy["ssh"][0]["users"] == ["ubuntu", "p1", "p1-files"]
         assert set(policy["hosts"]) == {"mac", "phone"}
         assert [grant["dst"] for grant in policy["grants"]] == [["tag:server"]]
+
+
+class TestFileAccounts:
+    def test_until_it_is_tested_it_needs_your_confirmation(self) -> None:
+        (rule,) = build_policy(config_with(1))["ssh"]
+        assert rule["action"] == "check"
+        assert {"p1-files", "p2-files"} <= set(rule["users"])
+
+    def test_only_the_tested_one_works_without(self) -> None:
+        tested = config_with(1).model_copy(update={"tested_file_accounts": ["p1"]})
+        policy = build_policy(tested)
+        check, accept = policy["ssh"]
+        assert (accept["action"], accept["users"]) == ("accept", ["p1-files"])
+        assert check["users"] == ["ubuntu", "p1", "p2", "p2-files"]
+        (test,) = policy["sshTests"]
+        assert test["accept"] == ["p1-files"]
+        assert test["check"] == check["users"]
 
 
 class TestConfig:

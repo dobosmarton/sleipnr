@@ -1,8 +1,8 @@
-"""The two config files of one server, in the folder that git ignores."""
+"""What this Mac keeps about one server, in the folder that git ignores."""
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Final
+from typing import Final, Self
 
 from pydantic import BaseModel
 
@@ -19,6 +19,10 @@ class ConfigFiles:
     name: str
     folder: Path = PRIVATE
 
+    @classmethod
+    def of(cls, server_path: Path) -> Self:
+        return cls(server_path.stem, server_path.parent)
+
     @property
     def server_path(self) -> Path:
         return self.folder / f"{self.name}.json"
@@ -26,6 +30,11 @@ class ConfigFiles:
     @property
     def tailnet_path(self) -> Path:
         return self.folder / f"{self.name}{TAILNET_ENDING}"
+
+    @property
+    def shared_folder(self) -> Path:
+        """What sync_store.py keeps: the last sync, and old versions of your files."""
+        return self.folder / "shared" / self.name
 
     def server(self) -> Server:
         return read_config(Server, self.server_path)

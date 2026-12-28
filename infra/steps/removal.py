@@ -1,16 +1,21 @@
 """Taking everything away again that the wizard set up for one server."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from typing import Final
 
-from lib import phone_list, rex, servers, shortcut, wake_service, watcher
+from lib import phone_list, rex, servers, shortcut, wake_service
 from lib.aws import delete_stack, find_stack
 from lib.common import InfraError, parse
+from lib.comparison import Result, describe
 from lib.devices import MACHINES
 from lib.keychain import delete_item, read_item
+from lib.launch_agent import LaunchAgent
+from lib.progress import working
+from lib.project_sync import sync_now
+from lib.sync_agent import sync_agent
 from lib.tailnet_rules import closed_policy
 from lib.tailscale_api import (
     KeyRefusedError,
@@ -19,6 +24,7 @@ from lib.tailscale_api import (
     apply_plan,
     make_plan,
 )
+from lib.watcher import watcher
 from pydantic import BaseModel, Field
 
 from steps.apps import address_of
@@ -112,11 +118,47 @@ def close_network(context: Context) -> None:
     apply_plan(api, make_plan(api, closed_policy(context.files.tailnet())))
 
 
+def remove_agents(agents: Sequence[LaunchAgent]) -> None:
+    for agent in agents:
+        agent.remove()
+
+
+def fetch_last_changes(context: Context) -> None:
+    """What the agents wrote into shared files, before the only copy of it is deleted."""
+    projects = context.files.server().sharing_projects
+    if not projects:
+        return
+    for project in projects:
+        try:
+            context.require_awake()
+            with working(f"Fetching the last changes of {project}'s shared files"):
+                results = sync_now(context.files, project, context.screen.say)
+        except InfraError as problem:
+            context.screen.missing(
+                f"The last changes of {project}'s shared files may be missing here: "
+                f"{problem}\nTo fetch them first, stop here, open Rex to wake the "
+                "server, and run this again."
+            )
+        else:
+            show_what_is_left(context, results)
+
+
+def show_what_is_left(context: Context, results: Mapping[str, Result]) -> None:
+    for folder, result in results.items():
+        if result.different or result.refused:
+            context.screen.missing(
+                f"Not everything of {folder} is here. What is only on the server will "
+                f"be gone: {describe(result)}"
+            )
+        else:
+            context.screen.done(f"The shared files of {folder} are all here")
+
+
 def put_files_away(context: Context) -> None:
     files = context.files
     folder = files.folder / f"removed-{files.name}-{datetime.now():%Y%m%d-%H%M%S}"
     folder.mkdir()
-    for path in (files.server_path, files.tailnet_path):
+    for path in (files.server_path, files.tailnet_path, files.shared_folder):
         if path.exists():
             path.rename(folder / path.name)
 
@@ -125,11 +167,20 @@ def items(context: Context) -> list[Item]:
     """In this order: what could wake the server goes first, the key goes last."""
     files, server = context.files, context.files.server()
     names = " and ".join(device_names(context))
+    waker = watcher(server, files.server_path)
+    syncs = [
+        sync_agent(server, name, files.server_path) for name in server.sharing_projects
+    ]
     return [
         Item(
-            "the background program on this Mac",
-            watcher.settings_file(server).exists,
-            partial(watcher.remove, server),
+            "the background programs that sync your shared files. The files stay here",
+            lambda: any(sync.file.exists() for sync in syncs),
+            partial(remove_agents, syncs),
+        ),
+        Item(
+            "the background program that wakes the server",
+            waker.file.exists,
+            waker.remove,
         ),
         Item(
             f"{server.name} in Rex on this Mac",
@@ -215,6 +266,7 @@ def remove_everything(context: Context) -> None:
         sign_in(context.admin())
     found = [item for item in items(context) if item.is_there()]
     hint = by_hand(context)
+    fetch_last_changes(context)
     screen.say("This deletes:")
     screen.say("\n".join(f"  - {item.what}" for item in found))
     screen.say("There is no way back. Push your work first.")

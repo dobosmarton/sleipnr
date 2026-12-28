@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 import wake
 from fakes import DEV1, EXAMPLE
-from lib import phone_list, wake_service, watcher
+from lib import launch_agent, phone_list, wake_service
 from lib.phone_list import Entry, PhoneList
 from lib.wake_service import Access
 
@@ -15,7 +15,7 @@ def test_a_server_that_was_never_applied_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, command: str
 ) -> None:
     monkeypatch.setattr(wake_service, "find_access", lambda _: None)
-    monkeypatch.setattr(watcher, "AGENTS", tmp_path)
+    monkeypatch.setattr(launch_agent, "AGENTS", tmp_path)
     with pytest.raises(wake_service.WakeError, match="Run apply first"):
         wake.run([command, str(EXAMPLE)])
     assert list(tmp_path.iterdir()) == []

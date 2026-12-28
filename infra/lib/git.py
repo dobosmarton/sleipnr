@@ -1,14 +1,22 @@
 """Git on this Mac, with your own sign-ins."""
 
 import os
+import re
 import subprocess
 from pathlib import Path
+from typing import Final
 
 from lib.common import InfraError
+
+ADDRESS: Final = re.compile(r"(https|ssh)://\S+|[\w.-]+@[\w.-]+:\S+")
 
 
 class GitError(InfraError):
     pass
+
+
+def is_address(place: str) -> bool:
+    return ADDRESS.fullmatch(place) is not None
 
 
 def git(*arguments: str | Path, folder: Path | None = None) -> str:

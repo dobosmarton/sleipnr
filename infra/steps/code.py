@@ -1,32 +1,17 @@
 """The step that brings your code to the projects, and the questions about it."""
 
-import re
 from collections.abc import Sequence
 from functools import partial
-from pathlib import Path
-from typing import Final
 
 from lib.common import InfraError
 from lib.delivery import deliver
-from lib.progress import working
 from lib.screen import Screen
 from lib.server_config import Source
-from lib.sources import (
-    Ignored,
-    SourceError,
-    find_source,
-    folder_name,
-    ignored_files,
-    is_address,
-)
+from lib.sources import SourceError, find_source, folder_name
 from lib.step import NotYetError, Step
-from rich.filesize import decimal
 
+from steps.choose_files import NOTHING, choose_shared_files
 from steps.context import Context
-
-NOTHING: Final = "none"
-EVERYTHING: Final = "all"
-
 
 # --- The questions ---
 
@@ -47,7 +32,7 @@ def ask_for_code(
         except InfraError as problem:
             screen.say(str(problem))
             continue
-        found.append(choose_private_files(screen, source))
+        found.append(choose_shared_files(screen, source))
         name = folder_name(source)
         question = f"{name} comes to {project}. Another repository for {project}?"
     return found
@@ -59,44 +44,6 @@ def find_new_source(answer: str, project: str, already: Sequence[Source]) -> Sou
     if name in map(folder_name, already):
         raise SourceError(f"{project} already has {name}.")
     return source
-
-
-def choose_private_files(screen: Screen, source: Source) -> Source:
-    if is_address(source.place):
-        return source
-    with working("Looking at the files"):
-        ignored = ignored_files(Path(source.place))
-    if not ignored:
-        return source
-    lines = "\n".join(map(describe, ignored))
-    screen.say(
-        "Everything that Git knows comes along, also changes you haven't committed. "
-        "Git ignores these files, so they stay on this Mac unless you name them:\n"
-        f"{lines}\n"
-        "Name only what can't be made again on the server. Programs installed for the "
-        "Mac don't run there. The agent can read everything that comes along, also keys."
-    )
-    chosen = ask_for_names(screen, [one.name for one in ignored])
-    return source.model_copy(update={"private_files": chosen})
-
-
-def describe(ignored: Ignored) -> str:
-    name = f"{ignored.name}/" if ignored.paths[0].is_dir() else ignored.name
-    count = len(ignored.paths)
-    places = f"  in {count} places" if count > 1 else ""
-    return f"  {decimal(ignored.size):>10}  {name}{places}"
-
-
-def ask_for_names(screen: Screen, names: list[str]) -> list[str]:
-    one_name = f"({'|'.join(map(re.escape, names))})/?"
-    pattern = rf"{NOTHING}|{EVERYTHING}|{one_name}(\s*,\s*{one_name})*"
-    question = "Which come along? Separate them with commas."
-    answer = screen.ask(question, pattern, NOTHING)
-    if answer == NOTHING:
-        return []
-    if answer == EVERYTHING:
-        return names
-    return [name.strip().removesuffix("/") for name in answer.split(",")]
 
 
 def add_project(context: Context) -> None:

@@ -9,6 +9,7 @@ One command sets up a client's server, connects it to a private network, install
 - [Before you start](#before-you-start)
 - [Set up a server](#set-up-a-server)
 - [Bring your code](#bring-your-code)
+- [Share keys and data](#share-keys-and-data)
 - [Daily use](#daily-use)
 - [Change something](#change-something)
 - [Remove a server](#remove-a-server)
@@ -43,6 +44,7 @@ If your AWS project has a spend limit, keep it above what the server can cost in
 |---|---|
 | `./sleipnr setup` | Goes through every step and skips what is already done |
 | `./sleipnr add` | Asks for more code, for a new project or for one that is there, and then does the same |
+| `./sleipnr files` | Asks again which [keys and data](#share-keys-and-data) are shared, and then does the same |
 | `./sleipnr status` | Shows the same steps and changes nothing |
 | `./sleipnr remove` | [Deletes the server](#remove-a-server) and everything around it |
 
@@ -67,6 +69,7 @@ What needs you appears in a frame called **Your turn**, and questions are yellow
 | Software | Confirm your Tailscale sign-in. That lasts 12 hours |
 | Projects | On the page that opens, click **Connect**, once per project |
 | Your code | Nothing |
+| Shared files | The first time, allow this Mac to exchange them without asking you every 12 hours |
 | Claude | Approve, then copy the token and paste it where it asks, once per project. It lasts a year |
 | Rex on this Mac | Once per project: the wizard opens Rex's **Add Remote Host** window and copies the address. Paste it and confirm. The first time, macOS asks whether your terminal may control Rex: click **Allow**. Turn **Remote Control** off if the wizard asks |
 | Rex on your iPhone | Scan the code, open the project and leave Rex open. Turn **Remote Control** off if the wizard asks |
@@ -88,15 +91,45 @@ The wizard asks where the code of each project is. Drag its folder from the Find
 
 | From | What comes along |
 |---|---|
-| A folder with a Git repository | All branches and tags, and the files as they are now, also changes you haven't committed. Files that Git ignores only if you name them |
+| A folder with a Git repository | All branches and tags, and the files as they are now, also changes you haven't committed. Files that Git ignores [only if you share them](#share-keys-and-data) |
 | A folder without Git | Everything in it |
 | A Git address | All branches and tags |
 
 - **The server needs no key.** Your Mac opens the repository with your own sign-in and sends it over the private network. Fetching from a private repository on the server, and pushing to any, needs a key there, and the wizard doesn't set one up yet.
-- **Ignored files are your choice.** The wizard lists them with their sizes. They often hold keys or private data, and the agent can read everything that comes along. Leave out what can be made again: programs that were installed for the Mac don't run on the server.
 - **Some things stay here:** stashes, hooks and the settings of the repository, except your name and email for commits. Submodules arrive as empty folders, and a repository inside another one as plain files.
 - **It happens once.** A folder that is already on the server is never changed. From then on, the two copies are separate, so move work between them with Git.
 - **Installing the project's tools** is up to you or the agent, in the project's own account.
+
+## Share keys and data
+
+Git ignores files such as `.env` and local data, so the code arrives without them. The wizard lists them and marks what the project probably needs. Press Enter to share the marked ones, or type other names. `./sleipnr files` changes the choice later.
+
+**Each repository shares files of its own,** also if several are in the same project. The `.env` of `app` arrives as `~/work/app/.env`, and the repository next to it doesn't get it. The agent of that project can open both.
+
+If you gave a Git address, the wizard also asks what this Mac has for the project. Drag one of these into the window:
+
+- **The project's folder,** to choose from the list. Its name doesn't matter. The wizard compares the address that Git keeps in it, refuses a copy of another project, and asks you if there is no address.
+- **Only a file, such as `.env`,** from any folder. Several at once are fine if they are in one folder. A file inside a copy of the project keeps its place, so `web/.env` arrives as `web/.env`. Any other file arrives at the top of the project, under its own name. Such a file only goes to the server, whatever it is. The wizard refuses it if Git already keeps a file with that name at the address, because an agent could then publish your version with the code.
+
+**A folder next to the code** can be shared too, for data that isn't inside a repository there, or that has a private history of its own. Run `./sleipnr files`, choose "folders next to the code", and drag it in. `/Users/me/research/lists` arrives as `~/work/lists`, whole and both ways, but without its hidden files. Its Git history stays on the Mac: what the agent changes appears there as a change that you can look at and commit. On both sides the folder should be in the same place next to the code, so that a setting such as `DATA_DIR=../lists` works on both. Leave out folders with programs that you start on this Mac, because the agent can change every file in it.
+
+| | Keys and hidden files | Other files |
+|---|---|---|
+| Direction | Only from the Mac to the server | Both ways |
+| You change it | The server has it within seconds, or when it wakes | The same |
+| The agent changes it | Your version replaces it | It comes back to the Mac |
+| Both changed it | Your version counts | Your version counts, and the other one is kept. A notification tells you |
+
+- **The agent can read everything you share.** Share only what the project needs. Better still, give the server a key of its own with fewer rights: save it as `.env.sleipnr` next to `.env`, and the server gets it as its `.env`. Add that name to `.gitignore`. If you delete it later, the full key isn't sent in its place until you run `./sleipnr files`. This works for a key that you share by its own name, not for one inside a shared folder.
+- **Old versions stay for 30 days** in `private/shared/dev1/`, when a file here is replaced or deleted by a change on the server.
+- **Deleting** a file inside a shared folder deletes it on the other side too. If a whole shared file or folder is gone on one side, it comes back from the other. Only a key is different: if you delete your `.env` here, the server keeps its own until you delete it there.
+- **Limits:** 50 MB per file, 5,000 files and 500 MB per project. Leave out what can be made again: programs that were installed for the Mac don't run on the server. To share only a part of a large folder, type the way to it, such as `data/prices`.
+- **Some things never come back to the Mac:** programs, hidden files, links, and kinds of files that the shared folder didn't have before. A notification says so. Move those with Git.
+- **A link pauses the sync.** If a shared file or folder becomes a link on one side, nothing behind it is changed or deleted until it is a file or folder again. A notification says so.
+- **What is suggested:** files up to 1 MB, and folders up to 1 MB that don't look like a tool's cache. A project can say it itself with a [`.worktreeinclude`](https://code.claude.com/docs/en/worktrees) file, which has the same rules as `.gitignore`.
+- **It works while the Mac and the server are both awake.** It never wakes the server, and doesn't keep it awake.
+- **A new server gets everything again** during setup. `./sleipnr remove` first fetches the last changes, if the server is awake.
+- **One Mac only.** Two Macs that share with the same server would overwrite each other's files.
 
 ## Daily use
 
@@ -124,6 +157,7 @@ Opening Rex just to read an old conversation also wakes the server.
 ## Change something
 
 - **Add a project, or more code:** run `./sleipnr add`. New projects are called `p2`, `p3` and so on, because device names can end up in public certificate logs.
+- **A repository has a new name or address:** change `place` in `private/dev1.json`, then run `./sleipnr setup`. The code arrives in a new folder with the new name. The old folder stays on the server, so look for unsaved work there before you delete it.
 - **A project's own tools,** such as languages and package managers, are not part of the setup. Each project installs what it needs in its own home, without admin rights. Ubuntu packages and Docker need those rights, so they don't work yet.
 - **Upgrade Rex and Claude Code:** run `uv run infra/server.py setup private/dev1.json`. It always installs the newest release of both. Claude Code comes from the `latest` channel, because `stable` is about a week behind and can lack the newest models. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
 - **Change how projects are kept apart:** change [`network.sh`](scripts/network.sh) or [`setup.sh`](scripts/setup.sh) and run `server.py setup`. A running project gets most of it only after the next pause and start, so `check` can fail until then.
@@ -159,6 +193,8 @@ The wizard uses the same code as these commands. They are for daily changes, and
 | `server.py start` | Starts a paused server | Yes, and AWS charges for it |
 | `server.py stop` | Pauses the server and closes everything that runs on it | Yes |
 | `server.py shell` | Opens a terminal on the server, as `p1` or as `ubuntu`: `server.py shell private/dev1.json p1`. As `p1` you are in the project's network, so its `localhost` works. Plain `ssh` doesn't do that, and stops working after the server was built again | No |
+| `files.py once` | Syncs a project's shared files now, and says what is the same: `files.py once private/dev1.json p1` | Yes, the shared files |
+| `files.py watch` | Goes on doing that until Ctrl-C. macOS runs this in the background | Yes, the shared files |
 | `wake.py plan` | Shows what AWS would change for waking the server | No. It makes a draft in AWS and deletes it again |
 | `wake.py apply` | Creates or updates the wake function in AWS | Yes |
 | `wake.py renew` | The same with a new secret. The old one stops working | Yes |
@@ -190,7 +226,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | `instance_type` | A `t4g` type. The roles allow `t4g.small` to `t4g.xlarge` |
 | `disk_gib` | Size of the disk, at least 20. Never change it for an existing server |
 | `projects` | Project accounts on the server: `p1`, `p2` and so on |
-| `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"]}]}`. `place` is a folder or a Git address. `private_files` are files that Git ignores and that come along |
+| `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"], "shared_files": ["notes"]}]}`. `place` is a folder or a Git address. With an address, `folder` is the copy on this Mac that has the shared files. `private_files` only go to the server, and `shared_files` go both ways. A folder with `"shared_files": ["."]` is no code: it is shared as a whole, next to the code |
 
 **`private/dev1.tailnet.json`**, the network around it, as in [this example](tailnet.example.json):
 
@@ -200,6 +236,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | `login` | Your Tailscale login |
 | `mac`, `phone` | Their Tailscale addresses, which start with `100.` |
 | `projects` | Address of each project's Rex device. The wizard fills it in |
+| `tested_file_accounts` | Projects whose files this Mac may exchange without your confirmation. The wizard adds one only after its tests passed, so never do it by hand |
 
 ## What each file does
 
@@ -208,7 +245,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | Place | What is there |
 |---|---|
 | [`wizard.py`](wizard.py), [`steps/`](steps/) | The wizard, and its steps grouped by what they set up |
-| [`server.py`](server.py), [`tailnet.py`](tailnet.py), [`wake.py`](wake.py) | The single commands |
+| [`server.py`](server.py), [`tailnet.py`](tailnet.py), [`wake.py`](wake.py), [`files.py`](files.py) | The single commands |
 | [`lib/`](lib/) | What the wizard and the commands share, one job per file |
 | [`aws/server.yaml`](aws/server.yaml) | The network, firewall, server and disk, and the first-boot script |
 | [`aws/wake.yaml`](aws/wake.yaml), [`aws/wake_function.py`](aws/wake_function.py) | The function that wakes the server, and its address |
@@ -219,12 +256,15 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/idle.sh`](scripts/idle.sh) | Runs on the server: pauses it when nobody works |
 | [`scripts/claude_login.sh`](scripts/claude_login.sh) | Runs on the server: saves a project's Claude token without showing it |
 | [`scripts/unpack.sh`](scripts/unpack.sh) | Runs on the server: puts your code into `~/work` of a project |
+| [`scripts/exchange.py`](scripts/exchange.py) | Runs on the server, in the project's account: reads and writes its shared files |
+| [`scripts/file_door.py`](scripts/file_door.py) | Runs on the server: the only thing a project's file account can do, which is to reach that exchange |
+| [`scripts/share.sh`](scripts/share.sh) | Runs on the server: saves which files a project shares |
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
 | [`scripts/check.sh`](scripts/check.sh) | Runs on the server: the tests |
 
 ## How it protects you
 
-- **No open door.** The firewall has no inbound rule, and ordinary SSH is off. The only way in is Tailscale.
+- **No open door.** The firewall has no inbound rule, and ordinary SSH is off. So is the agent that Amazon puts on its images, which could open a terminal for anyone with your full AWS sign-in. The only way in is Tailscale. If that ever breaks on a server, you have to build a new one, so push work that matters.
 - **Limited AWS access.** `sleipnr-deploy` can only manage Sleipnr servers. `sleipnr-build`, which CloudFormation uses, can't open the firewall or give a server AWS credentials.
 - **Waking can only start.** The wake function may start one server, and nothing else in AWS. Its address is public, so it refuses everyone who doesn't know the secret. AWS only has the secret's hash. The secret is in the Mac's Keychain, and in a list in your iCloud Drive that the shortcut reads. Someone who steals it can cost you server hours, but can't get into the server. AWS keeps a log of the starts for 30 days.
 - **Rules with tests.** The network rules carry their own tests. Tailscale runs them before it accepts a change, and refuses the change if one fails.
@@ -232,13 +272,15 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 - **Only expected devices.** The wizard approves a device only if it appeared after the step began and has the right name and owner or tag. Anything else stops it.
 - **A limited key.** The wizard's Tailscale key can change the rules and approve devices, but it can't invite people or create sign-in keys. It is in the Keychain, and macOS asks before each use.
 - **Your Claude token stays with you.** The wizard never sees it. You paste it into a program on the server.
-- **Your code comes without your keys.** A sign-in that is part of a Git address or of a repository's settings never leaves the Mac. Ignored files leave it only if you name them.
+- **Your code comes without your keys.** A sign-in that is part of a Git address or of a repository's settings never leaves the Mac. Ignored files leave it only if you share them.
+- **Shared files stay between your Mac and the server.** No other company stores them. Each project has an account that can only exchange the files on its list, and only the admin's account can change that list. This Mac uses it without your confirmation, so the wizard first tests that it refuses commands, terminals, tunnels and copying other files. `check` tests it again.
+- **An agent can't use shared files to reach your Mac.** The Mac doesn't trust what comes back: it takes no programs, hidden files, links or new kinds of files, and nothing that arrives can be started. Still, treat a returned file like anything an agent wrote.
 - **Known sources.** Rex and Claude Code come from their makers' signed package sources. `setup` stops if a signing key isn't the one written in the script.
 - **Programs stay private.** A project sees only its own running programs, not those of the other projects or of the server. Their arguments can hold a password.
 - **Networks stay private.** Each project has its own network with its own `localhost`, so two projects can both run a site on port 3000, and neither can open the other's. A project reaches the internet, but not the server, another project, the tailnet or AWS's facts about the server. Rex still opens a project's site as `localhost` on your Mac.
 - **No way around that network.** Projects can't use cron, which runs programs outside of it, or the server's own Tailscale, which makes connections for whoever asks. If a project's network can't start, its programs don't start either.
 - **Known server.** SSH only accepts the host keys that Tailscale reports for the server.
-- **Tailscale's sign-in links stay private.** They open in the browser and are never printed.
+- **Tailscale's sign-in links stay with you.** They open in the browser. The wizard takes a link only from Tailscale itself, before the server has let this Mac in, so an agent there can't make it open one. Your own terminal also shows the link, in case you close the page. Rex and coding agents save what they show, so there it stays hidden. Whoever has a link could use it until you do, so leave it out of screenshots.
 - **Your devices stay yours.** `check` fails if a project can control a connected Rex app.
 - **Tests that can't run count as failed.** The one exception is a Rex app that isn't connected: `check` can't test it, and says so if Rex still lists it.
 
@@ -256,8 +298,11 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | `A device called … asks to join, but … was expected` | Nothing was approved. Look at the device on the Machines page. If you don't know it, remove it |
 | `dev1-p1 is not on the tailnet. Run connect.` | Run `./sleipnr setup`. This happens if the server paused before the sign-in was finished |
 | `Git on this Mac can't open …` | Check the address. If the repository is private, sign in to it first, for example with `gh auth login`. Or clone it yourself and enter the folder |
-| `… has no ignored file called …` | It was there when you answered, and is gone now. Take it out of `private_files` in `private/dev1.json`, and run `./sleipnr setup` |
+| A shared file doesn't arrive | Run `uv run infra/files.py once private/dev1.json p1` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-files.log`. After moving this folder or the project's, run `./sleipnr files` again |
+| `… stays on the server, because …` | The Mac doesn't take programs or new kinds of files. If you want it, move it with Git |
+| `… file account does not refuse this: …` | The account can do more than it should, so it didn't get access without your confirmation. Run `./sleipnr setup` again. If it stays, don't work around it |
 | `Your code` is not done any more | Its folder on the server was renamed or deleted. `setup` would bring it again from the Mac. If you don't want that, take it out of `sources` in `private/dev1.json` |
+| You closed Tailscale's sign-in page | Open the link in the **Your turn** frame. If there is none, press Ctrl-C and run the same command again |
 | No sign-in page opens for the server | The first-boot script failed. Read it with `aws ec2 get-console-output`. There is no other way in, so fix [`server.yaml`](aws/server.yaml), remove the server and create it again |
 | `The signing key of ... changed` | Don't work around it. Check on the maker's site whether they announced a new key |
 | Opening Rex on the Mac doesn't wake the server | Run `wake.py now` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-wake.log`. After moving this folder, run `./sleipnr setup` again |

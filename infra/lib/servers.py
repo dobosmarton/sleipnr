@@ -18,7 +18,16 @@ from lib.aws import (
     plan_template,
     role_arn,
 )
-from lib.common import FOR_AWS, FOR_SERVER, ConfigError, InfraError, parse, wait_for
+from lib.common import (
+    FOR_AWS,
+    FOR_SERVER,
+    INFRA,
+    ConfigError,
+    InfraError,
+    parse,
+    wait_for,
+    wait_until,
+)
 from lib.devices import (
     MACHINES,
     SERVER_TAG,
@@ -29,12 +38,14 @@ from lib.devices import (
     find_server,
     is_open,
     online_server,
-    open_link,
     read_tailnet,
 )
-from lib.progress import working, your_turn
+from lib.door_test import possible_misuse
+from lib.progress import working
+from lib.project_sync import shared_list
 from lib.remote import ADMIN, open_terminal, run_on_server
 from lib.server_config import Server
+from lib.sign_in import open_sign_in_page
 
 SETUP_PORT: Final = 22
 REX_PORT: Final = 443
@@ -48,6 +59,19 @@ PROJECT_SHELL: Final = (
 )
 REX_STATUS: Final = """
 sudo -H -u "$1" XDG_RUNTIME_DIR="/run/user/$(id -u "$1")" rex server status --json
+"""
+
+
+# A moment later, because it cuts off whoever is connected.
+# Without AccuracySec, systemd may wait up to a minute longer.
+RESTART_TAILSCALE: Final = """
+touch /run/sleipnr-before-restart
+systemd-run --quiet --collect --on-active=2 --timer-property=AccuracySec=1s \\
+  systemctl restart tailscaled.service
+"""
+HAS_RESTARTED: Final = """
+started=$(systemctl show -p ActiveEnterTimestamp --value tailscaled.service)
+[ "$(date -d "$started" +%s)" -gt "$(stat -c %Y /run/sleipnr-before-restart)" ]
 """
 
 
@@ -149,11 +173,11 @@ def ask_to_approve(name: str, looks_right: str) -> Approve:
 
 def open_connect_page(name: str, link: str) -> None:
     """Tailscale's page. Signing in there is not enough, and easily looks like it is."""
-    open_link(link)
-    your_turn(
+    open_sign_in_page(
+        link,
         "On the page that opened:\n"
         "  1. Sign in, if it asks.\n"
-        f"  2. Check that it shows the device {name}, and click Connect."
+        f"  2. Check that it shows the device {name}, and click Connect.",
     )
 
 
@@ -204,6 +228,10 @@ def setup_script(server: Server) -> tuple[str, str]:
         "IDLE_CHECK": read_script("idle.sh"),
         "CLAUDE_LOGIN": read_script("claude_login.sh"),
         "NETWORK": read_script("network.sh"),
+        "EXCHANGE": read_script("exchange.py"),
+        "FILE_DOOR": read_script("file_door.py"),
+        "SHARED_FOLDER": (INFRA / "lib/shared_folder.py").read_text(),
+        "FRAMES": (INFRA / "lib/frames.py").read_text(),
     }
     values = "".join(f"{name}={shlex.quote(text)}\n" for name, text in parts.items())
     script = values + read_script("setup.sh")
@@ -220,6 +248,26 @@ def set_up(server: Server) -> None:
         is_done = run_on_server(device, script, [server.name, *server.projects])
     if not is_done:
         raise ServerError("The setup did not finish. You can run it again.")
+
+
+def share(server: Server, project: str) -> None:
+    """Tell the server which files a project shares. Only the admin's account may."""
+    device = online_server(read_tailnet(), server.name)
+    arguments = [project, shared_list(server, project)]
+    if not run_on_server(device, read_script("share.sh"), arguments):
+        raise ServerError(f"The server did not save what {project} shares.")
+
+
+def restart_tailscale(server: Server) -> None:
+    """It takes new settings only at its start. The projects have their own and stay on."""
+    device = online_server(read_tailnet(), server.name)
+    if not run_on_server(device, RESTART_TAILSCALE, []):
+        raise ServerError("Tailscale on the server did not restart.")
+
+    def has_restarted() -> bool:
+        return run_on_server(device, HAS_RESTARTED, [], lambda _line: None)
+
+    wait_until("Tailscale on the server to restart", has_restarted, minutes=5)
 
 
 class RexTailscale(BaseModel):
@@ -292,6 +340,14 @@ def check_project(tailnet: Tailnet, name: str) -> None:
     print(f"ok    this Mac reaches {name}, and only its Rex")
 
 
+def check_file_account(host: Device, project: str) -> None:
+    if misuse := possible_misuse(host, project):
+        raise ServerError(
+            f"FAIL  {project}'s file account does not refuse this: {', '.join(misuse)}"
+        )
+    print(f"ok    {project}'s file account refuses commands, terminals and tunnels")
+
+
 def check(aws: RunAws, server: Server) -> None:
     """Test from outside first: AWS and this Mac. Then run check.sh on the server."""
     check_firewall(aws, existing_stack(aws, server.stack))
@@ -312,6 +368,8 @@ def check(aws: RunAws, server: Server) -> None:
         raise ServerError("At least one test failed.")
     for project in server.projects:
         check_project(tailnet, project_device(server, project))
+    for project in server.sharing_projects:
+        check_file_account(device, project)
     print("All tests passed.")
 
 

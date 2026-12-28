@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 from fakes import INFRA, Repository
-from lib.parcel import ParcelError, pack
+from lib.parcel import pack
 from lib.server_config import Source
 
 UNPACK = INFRA / "scripts/unpack.sh"
@@ -59,24 +59,15 @@ def test_work_that_is_not_committed_arrives_as_it_was(
     assert arrived.git("log", "--oneline") == app.git("log", "--oneline")
 
 
-def test_ignored_files_stay_here_unless_you_name_them(
+def test_ignored_files_stay_here_because_the_sync_brings_them(
     app: Repository, send: Send
 ) -> None:
     app.write(".env", "secret")
+    app.write("limited.sleipnr", "secret that Git does not ignore")
     app.write("data/table", "1")
-    app.write("ui/page.txt", "")
-    app.write("ui/data/table", "2")
-    app.write("build/program", "")
-    arrived = send(Source(place=str(app.folder), private_files=["ui/data", "data"]))
-    assert (arrived.folder / "ui/data/table").read_text() == "2"
-    assert (arrived.folder / "data/table").read_text() == "1"
-    assert not (arrived.folder / ".env").exists()
-    assert not (arrived.folder / "build").exists()
-
-
-def test_a_private_file_that_is_gone_is_reported(app: Repository, send: Send) -> None:
-    with pytest.raises(ParcelError, match=r"\.env"):
-        send(Source(place=str(app.folder), private_files=[".env"]))
+    arrived = send(Source(place=str(app.folder), private_files=[".env", "data"]))
+    there = {path.name for path in arrived.folder.iterdir()}
+    assert there == {".git", ".gitignore", "kept.txt"}
 
 
 def test_a_repository_knows_what_was_pushed(

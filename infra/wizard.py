@@ -2,6 +2,7 @@
 
   ./sleipnr setup  [NAME]   go through every step, and skip what is already done
   ./sleipnr add    [NAME]   add a project or more code, then do the same
+  ./sleipnr files  [NAME]   choose the keys and data to share, then do the same
   ./sleipnr status [NAME]   show the same steps, and change nothing
   ./sleipnr remove [NAME]   delete the server and everything around it
 
@@ -19,7 +20,8 @@ from lib.facts import open_no_page
 from lib.remote import confirm_in_browser
 from lib.screen import Screen, Terminal
 from lib.step import Step, set_up, show_status
-from steps import apps, cloud, code, mac, machine, network, waking
+from steps import apps, cloud, code, mac, machine, network, shared_files, waking
+from steps.choose_again import choose_again
 from steps.code import add_project
 from steps.context import Context
 from steps.removal import remove_everything
@@ -29,7 +31,7 @@ STOPPED_BY_CTRL_C: Final = 130
 
 
 def all_steps(context: Context) -> list[Step]:
-    parts = (mac, cloud, network, machine, code, apps, waking)
+    parts = (mac, cloud, network, machine, code, shared_files, apps, waking)
     return [step for part in parts for step in part.steps(context)]
 
 
@@ -87,6 +89,10 @@ def run(arguments: Sequence[str]) -> None:
         case ["add", *given]:
             context = open_existing(given, confirm_in_browser)
             add_project(context)
+            set_up_server(context)
+        case ["files", *given]:
+            context = open_existing(given, confirm_in_browser)
+            choose_again(context)
             set_up_server(context)
         case ["status", *given]:
             show_server(open_existing(given, open_no_page))

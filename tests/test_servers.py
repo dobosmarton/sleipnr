@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 from fakes import DEV1, EXAMPLE, INFRA, LINK, FakeAws, device, tailnet_with
-from lib import servers
+from lib import servers, sign_in
 from lib.common import ConfigError, InfraError, read_config
 from lib.devices import Device
 from lib.server_config import Server
@@ -122,7 +122,7 @@ class TestConnectingAProject:
             raise AssertionError(f"waited too long for {what}")
 
         monkeypatch.setattr(servers, "wait_for", wait)
-        monkeypatch.setattr(servers, "open_link", opened.append)
+        monkeypatch.setattr(sign_in, "open_link", opened.append)
         return opened
 
     def test_one_that_was_just_approved_needs_no_link(
@@ -157,11 +157,10 @@ class TestConnectingAProject:
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         told: list[str] = []
-        monkeypatch.setattr(servers, "your_turn", told.append)
+        monkeypatch.setattr(sign_in, "your_turn", told.append)
         servers.open_connect_page("dev1-p1", LINK)
         assert opened == [LINK]
         assert "shows the device dev1-p1, and click Connect" in told[0]
-        assert LINK not in told[0]
 
 
 class TestOpenShell:

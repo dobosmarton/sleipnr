@@ -41,13 +41,14 @@ There is no saved progress. Each run looks at what is really there, skips what i
 ## Change something
 
 - **Add a project, or more code:** the pilot runs `./sleipnr add NAME`.
+- **Share other keys or data:** the pilot runs `./sleipnr files NAME`. Go through the list together first, as in [steps.md](steps.md), under Your answers.
 - **Everything else:** edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. What each change needs is in [`infra/README.md`](../../../infra/README.md), under Change something. It says what restarts the server, and what would wipe its disk.
 
 ## Remove a server
 
 `./sleipnr remove NAME` deletes the server, its disk and all work on it, for good.
 
-1. **Look for work that exists only there.** The server must be awake for this. Starting it costs money, so ask first. Then run this once per project:
+1. **Look for work that exists only there.** The server must be awake for this, and also for the wizard to fetch the last changes of shared files. Starting it costs money, so ask first. Then run this once per project:
 
    ```bash
    uv run infra/server.py shell private/NAME.json p1 < .agents/skills/sleipnr-setup/scripts/unsaved-work.sh

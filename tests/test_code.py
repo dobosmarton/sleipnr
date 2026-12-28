@@ -49,32 +49,13 @@ class TestQuestions:
         assert len(ask_for_code(screen, "p1")) == 1
         assert "p1 already has app." in screen.shown
 
-    @pytest.mark.parametrize(
-        ("answer", "comes"),
-        [
-            ("none", []),
-            ("all", [".env", "data"]),
-            (".env", [".env"]),
-            ("data/ , .env", ["data", ".env"]),
-        ],
-    )
-    def test_ignored_files_come_only_if_you_name_them(
-        self, screen: FakeScreen, app: Repository, answer: str, comes: list[str]
-    ) -> None:
-        app.write(".env", "12345")
-        app.write("data/table", "")
-        screen.answers = [str(app.folder), answer]
-        (source,) = ask_for_code(screen, "p1")
-        assert source.private_files == comes
-        assert any("5 bytes  .env" in line for line in screen.shown)
-
-    def test_a_name_that_is_not_in_the_list_is_no_answer(
+    def test_you_also_choose_which_ignored_files_it_shares(
         self, screen: FakeScreen, app: Repository
     ) -> None:
-        app.write(".env", "")
-        screen.answers = [str(app.folder), "xenv"]
-        with pytest.raises(AssertionError):
-            ask_for_code(screen, "p1")
+        app.write(".env", "12345")
+        screen.answers = [str(app.folder), ".env"]
+        (source,) = ask_for_code(screen, "p1")
+        assert source.private_files == [".env"]
 
 
 class TestAdding:

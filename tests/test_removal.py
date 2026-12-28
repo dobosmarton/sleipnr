@@ -5,15 +5,18 @@ from pathlib import Path
 
 import pytest
 from fakes import DEV1, FakeScreen, config_with
-from lib import phone_list, rex, servers, watcher
+from lib import phone_list, rex, servers
 from lib.common import InfraError
+from lib.comparison import Result
 from lib.config_files import ConfigFiles
 from lib.devices import DeviceError
 from lib.keychain import KeychainError
+from lib.launch_agent import LaunchAgent
 from lib.phone_list import PhoneList
+from lib.server_config import Source
 from lib.tailscale_api import KeyRefusedError, NotAllowedError
 from steps import removal
-from steps.context import Context
+from steps.context import AsleepError, Context
 from steps.removal import Item
 
 
@@ -95,7 +98,7 @@ def test_the_key_is_asked_for_before_anything_is_deleted(
     monkeypatch.setattr(removal, "has_other_servers", lambda _context: False)
     monkeypatch.setattr(removal, "delete_stack", lambda *all_: deleted.append(all_))
     monkeypatch.setattr(servers, "delete", lambda *all_: deleted.append(all_))
-    monkeypatch.setattr(watcher, "remove", deleted.append)
+    monkeypatch.setattr(LaunchAgent, "remove", deleted.append)
     monkeypatch.setattr(phone_list, "read", PhoneList)
     screen.answers = ["dev1"]
     with pytest.raises(KeychainError):
@@ -129,14 +132,70 @@ def test_with_a_working_key_the_list_leaves_out_what_is_already_gone(
     assert "If you set up dev1 again, leave the rest as it is" in hint
 
 
+def share_something(context: Context) -> None:
+    code = Source(place="/app", private_files=[".env"])
+    server = context.server().model_copy(update={"sources": {"p1": [code]}})
+    context.files.save_server(server)
+
+
+@pytest.mark.parametrize("result", ["same", "different", "refused"])
+def test_the_last_changes_are_fetched_before_the_question(
+    context: Context,
+    screen: FakeScreen,
+    removed: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    result: str,
+) -> None:
+    share_something(context)
+    monkeypatch.setattr(Context, "require_awake", lambda _self: None)
+    left = Result(same=1, different=result == "different", refused={})
+    if result == "refused":
+        left = Result(same=1, different=0, refused={"run.sh": "it is a program"})
+
+    def sync(_files: ConfigFiles, project: str, _tell: object) -> dict[str, Result]:
+        removed.append(project)
+        return {"app": left}
+
+    monkeypatch.setattr(removal, "sync_now", sync)
+    screen.answers = ["dev1"]
+    removal.remove_everything(context)
+    assert removed == ["p1", "server"]
+    before_question = "\n".join(screen.shown)
+    assert ("Not everything of app is here" in before_question) is (result != "same")
+    assert ("files of app are all here" in before_question) is (result == "same")
+
+
+def test_you_are_told_if_the_last_changes_can_not_be_fetched(
+    context: Context,
+    screen: FakeScreen,
+    removed: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def asleep(_self: Context) -> None:
+        raise AsleepError("dev1 is asleep.")
+
+    share_something(context)
+    monkeypatch.setattr(Context, "require_awake", asleep)
+    screen.answers = ["no"]
+    with pytest.raises(InfraError, match="Nothing was deleted"):
+        removal.remove_everything(context)
+    assert any("may be missing here: dev1 is asleep" in line for line in screen.shown)
+    assert removed == []
+
+
 def test_the_config_files_are_kept(context: Context) -> None:
+    kept_version = context.files.shared_folder / "p1/app/old versions/list"
+    kept_version.parent.mkdir(parents=True)
+    kept_version.write_text("old")
     removal.put_files_away(context)
     assert not context.files.server_path.exists()
     (kept,) = context.files.folder.glob("removed-dev1-*")
     assert {path.name for path in kept.iterdir()} == {
         "dev1.json",
         "dev1.tailnet.json",
+        "dev1",
     }
+    assert (kept / "dev1/p1/app/old versions/list").read_text() == "old"
 
 
 @pytest.mark.parametrize(

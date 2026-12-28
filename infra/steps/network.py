@@ -213,6 +213,19 @@ def apply_rules(context: Context) -> None:
         api.turn_on_names()
 
 
+def trust_only(context: Context, projects: list[str]) -> None:
+    """Change the rules, so that only these file accounts need no confirmation."""
+    config = context.tailnet()
+    if projects == config.tested_file_accounts:
+        return
+    changed = config.model_copy(update={"tested_file_accounts": projects})
+    api = context.api()
+    plan = make_plan(api, build_policy(changed))
+    if plan.changes:
+        apply_plan(api, plan)
+    context.files.save_tailnet(changed)
+
+
 def steps(context: Context) -> list[Step]:
     return [
         Step(

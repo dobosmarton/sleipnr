@@ -17,6 +17,7 @@ from lib.tailscale_api import ListedDevice, apply_plan, make_plan
 from pydantic import BaseModel, Field
 
 from steps.context import Context
+from steps.network import trust_only
 
 # The newest version with long-term support. A change here only affects new servers.
 UBUNTU: Final = (
@@ -82,6 +83,7 @@ def create_server(context: Context) -> None:
     price = describe_price(Aws(server.admin_profile, PRICE_LIST_REGION), server)
     screen.say(f"{server.name} costs {price}")
     insist(screen, f"Create {server.name}? AWS charges for it from now on.")
+    trust_only(context, [])  # what was tested on an older server says nothing here
     servers.apply(aws, server)
 
 

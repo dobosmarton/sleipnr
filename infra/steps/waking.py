@@ -2,11 +2,12 @@
 
 from functools import partial
 
-from lib import phone_list, shortcut, wake_service, watcher
+from lib import phone_list, shortcut, wake_service
 from lib.aws import matches_code
 from lib.common import wait_until
 from lib.step import NotYetError, Step, WaitingError
 from lib.wake_service import Access
+from lib.watcher import watcher
 
 from steps.context import Context
 
@@ -18,7 +19,7 @@ def check_mac(context: Context) -> str:
         raise NotYetError("There is nothing in AWS yet that can wake the server.")
     if not matches_code(admin, wake_service.template(admin, server, access.secret)):
         raise NotYetError("AWS has an older version of the wake function.")
-    if not watcher.is_installed(server, context.files.server_path):
+    if not watcher(server, context.files.server_path).is_installed():
         raise NotYetError("This Mac doesn't wake the server yet.")
     return f"opening Rex on this Mac wakes {server.name}"
 
@@ -29,7 +30,7 @@ def set_up_mac(context: Context) -> None:
     context.with_new_sign_in(
         lambda: wake_service.apply(context.admin(), server, access)
     )
-    watcher.install(server, context.files.server_path)
+    watcher(server, context.files.server_path).install()
 
 
 def known_access(context: Context) -> Access:

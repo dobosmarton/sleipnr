@@ -104,11 +104,6 @@ def online_server(tailnet: Tailnet, name: str) -> Device:
     return device
 
 
-def open_link(link: str) -> None:
-    """Open a sign-in link without printing it: whoever has it could use it."""
-    subprocess.run(["open", link], check=True)
-
-
 def is_open(address: str, port: int) -> bool:
     try:
         with socket.create_connection((address, port), timeout=5):

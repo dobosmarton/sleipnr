@@ -155,8 +155,13 @@ class TestServer:
         assert "dev1 costs a lot." in screen.shown
         assert "deploy" not in aws.asked
         screen.says_yes = True
+        trusted: list[list[str]] = []
+        monkeypatch.setattr(
+            machine, "trust_only", lambda _context, projects: trusted.append(projects)
+        )
         machine.create_server(context)
         assert "deploy" in aws.asked
+        assert trusted == [[]]
 
     def test_the_newest_image_is_looked_up_once_and_kept(
         self, context: Context, use_aws: UseAws, monkeypatch: pytest.MonkeyPatch
@@ -265,15 +270,10 @@ class TestNetwork:
 
 
 class TestClaude:
-    @pytest.mark.parametrize(
-        "variable", ["REX_BLOCK", "CLAUDECODE", "PARADEV_TERMINAL_ID"]
-    )
     def test_a_terminal_that_keeps_its_output_is_refused(
-        self, context: Context, monkeypatch: pytest.MonkeyPatch, variable: str
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        for name in apps.KEEPS_OUTPUT:
-            monkeypatch.delenv(name, raising=False)
-        monkeypatch.setenv(variable, "1")
+        monkeypatch.setattr(apps, "recorded_by", lambda: "a Rex terminal")
         opened: list[object] = []
         monkeypatch.setattr(apps, "open_terminal", lambda *_all: opened.append(1))
         with pytest.raises(InfraError, match="normal terminal"):

@@ -3,13 +3,11 @@
 from pathlib import Path
 
 from fakes import DEV1
-from lib import watcher
+from lib.watcher import watcher
 
 
 def test_it_waits_for_rex_and_holds_no_secret(tmp_path: Path) -> None:
-    settings = watcher.settings(DEV1, tmp_path / "dev1.json")
-    command = settings["ProgramArguments"]
-    assert isinstance(command, list)
+    command = watcher(DEV1, tmp_path / "dev1.json").command
     assert command[4:5] == ["com.superlogical.rex"]
     assert command[-2:] == ["now", str((tmp_path / "dev1.json").resolve())]
     assert all(Path(part).exists() for part in (command[0], command[3], command[5]))

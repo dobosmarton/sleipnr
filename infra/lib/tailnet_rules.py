@@ -6,7 +6,7 @@ from typing import Annotated, Final, Literal, NotRequired, Self, TypedDict
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from lib.common import ProjectName, read_config
+from lib.common import ProjectName, file_account, read_config
 
 TAILSCALE_ADDRESSES: Final = IPv4Network("100.64.0.0/10")
 
@@ -38,6 +38,9 @@ class Config(BaseModel):
     mac: DeviceAddress
     phone: DeviceAddress
     projects: dict[ProjectName, ProjectAddress]
+    # Projects whose file account passed the tests in door_test.py. Only then may this Mac
+    # use it without your confirmation.
+    tested_file_accounts: list[ProjectName] = []
 
     @model_validator(mode="after")
     def _addresses_differ(self) -> Self:
@@ -61,7 +64,8 @@ class Grant(TypedDict):
 
 
 class SshRule(TypedDict):
-    action: Literal["check"]
+    # "check" wants your confirmation in the browser, every 12 hours. "accept" doesn't.
+    action: Literal["check", "accept"]
     src: list[str]
     dst: list[str]
     users: list[str]
@@ -76,6 +80,7 @@ class AccessTest(TypedDict):
 class SshTest(TypedDict):
     src: str
     dst: list[str]
+    accept: NotRequired[list[str]]
     check: list[str]
     deny: list[str]
 
@@ -110,7 +115,13 @@ def closed_policy(config: Config) -> Policy:
 
 def build_policy(config: Config) -> Policy:
     """Only what is listed here is allowed. Everything else in the tailnet is blocked."""
-    accounts = ["ubuntu", *config.projects]
+    tested = [file_account(name) for name in config.tested_file_accounts]
+    untested = [
+        file_account(name)
+        for name in config.projects
+        if name not in config.tested_file_accounts
+    ]
+    accounts = ["ubuntu", *config.projects, *untested]
     rex = {name: address for name, address in config.projects.items() if address}
     ports = {name: f"{name}:443" for name in rex}
 
@@ -141,30 +152,32 @@ def build_policy(config: Config) -> Policy:
         for name in rex
     ]
 
+    confirmed: SshRule = {
+        "action": "check",
+        "src": [config.login],
+        "dst": ["tag:server"],
+        "users": accounts,
+    }
+    shared_files: SshRule = {**confirmed, "action": "accept", "users": tested}
+    ssh_test: SshTest = {
+        "src": config.login,
+        "dst": ["tag:server"],
+        "check": accounts,
+        "deny": ["root"],
+    }
+    if tested:
+        ssh_test = {**ssh_test, "accept": tested}
+
     return {
         "hosts": {"mac": config.mac, "phone": config.phone, **rex},
         "tagOwners": {"tag:server": [config.login]},
         "grants": [setup, daily_use] if rex else [setup],
-        "ssh": [
-            {
-                "action": "check",
-                "src": [config.login],
-                "dst": ["tag:server"],
-                "users": accounts,
-            }
-        ],
+        "ssh": [confirmed, shared_files] if tested else [confirmed],
         "tests": [
             server_test,
             *([mac_test] if rex else []),
             phone_test,
             *project_tests,
         ],
-        "sshTests": [
-            {
-                "src": config.login,
-                "dst": ["tag:server"],
-                "check": accounts,
-                "deny": ["root"],
-            }
-        ],
+        "sshTests": [ssh_test],
     }
