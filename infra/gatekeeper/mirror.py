@@ -15,8 +15,9 @@ from typing import Final
 
 from lib.git_sign_in import environment_for
 
+from gatekeeper.messages import GateError
 from gatekeeper.rules import Change
-from gatekeeper.settings import GateError, Settings, file_name
+from gatekeeper.settings import Settings, file_name
 
 # Settings of the server and of the account don't count, and nothing asks for a password.
 ALONE: Final = {

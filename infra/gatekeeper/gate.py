@@ -1,6 +1,6 @@
 """Answers one connection from a project. It runs outside the project's account.
 
-The project can fetch, push and pass on your yes, each for one of its own repositories.
+It can fetch and push, or ask for one of the wishes, for one of its own repositories.
 Git does the first two. For a push, it asks push.py before it accepts anything.
 """
 
@@ -11,15 +11,16 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import IO, Final, Never
 
-from lib.json_shapes import as_object, as_texts
+from lib.json_shapes import as_object
 
-from gatekeeper.messages import TAKEN, YES, refusal
+from gatekeeper.messages import GateError, Wish, refusal, success
 from gatekeeper.mirror import ALONE, open_mirror
-from gatekeeper.push import REPOSITORY, SETTINGS, answers_about
-from gatekeeper.rules import Question
-from gatekeeper.settings import GateError, read_settings
+from gatekeeper.push import REPOSITORY, SETTINGS
+from gatekeeper.settings import read_settings
+from gatekeeper.wishes import carry_out
 
-MAX_REQUEST_BYTES: Final = 64 * 1024
+# The longest text that GitHub takes is 64K signs, and in JSON each can need 12 bytes.
+MAX_REQUEST_BYTES: Final = 1024 * 1024
 SERVICES: Final = {"git-upload-pack": "upload-pack", "git-receive-pack": "receive-pack"}
 # Second locks: the rules refuse the same, and say why.
 LOCKS: Final = (
@@ -43,25 +44,14 @@ def answer(settings_path: Path, requests: IO[bytes], answers: IO[bytes]) -> None
     request = as_object(json.loads(requests.readline(MAX_REQUEST_BYTES)))
     repository, wish = str(request.get("repository")), str(request.get("do"))
     settings.refuse_others(repository)
-    if wish == YES:
-        answers_about(settings, repository).say_yes(_question_in(request))
-        answers.write(TAKEN)
-    elif wish in SERVICES:
+    if wish in SERVICES:
         mirror = open_mirror(settings, repository)
         mirror.refresh()
         hooks = _write_hook(settings.state / "hooks")
         for_the_hook = {SETTINGS: str(settings_path), REPOSITORY: repository}
         _become_git(SERVICES[wish], mirror.folder, hooks, for_the_hook)
-    else:
-        raise GateError("There is no such request.")
-
-
-def _question_in(request: Mapping[str, object]) -> Question:
-    return Question(
-        branch=str(request.get("branch")),
-        commit=str(request.get("commit")),
-        private_files=as_texts(request.get("private_files")),
-    )
+    result = carry_out(Wish(wish), request, settings, repository)
+    answers.write(success(result))
 
 
 def _become_git(

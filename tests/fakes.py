@@ -4,10 +4,16 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Sequence
+from collections.abc import Generator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from threading import Thread
+from urllib.parse import parse_qs
 
+from gatekeeper.github_api import GitHubApi
+from gatekeeper.settings import Settings
 from lib.aws import AwsError
 from lib.common import read_config
 from lib.devices import Device, Tailnet
@@ -254,3 +260,102 @@ class FakeGitHub:
         name = question.replace("/", "_")
         path = self.folder / f"token-of-{login}" / f"{name}.json"
         path.write_text(json.dumps(answer))
+
+
+@dataclass(frozen=True, slots=True)
+class Asked:
+    """One request that reached the made-up GitHub."""
+
+    method: str
+    path: str
+    key: str | None
+    content: object
+
+
+@dataclass(frozen=True, slots=True)
+class Answer:
+    """Text is sent as it is, everything else as JSON."""
+
+    content: object
+    code: int = 200
+    location: str | None = None
+
+
+NOT_FOUND = Answer({"message": "Not Found"}, 404)
+
+
+@dataclass(frozen=True, slots=True)
+class FakeApi:
+    """GitHub's interface for programs. It knows only the answers that a test gives it.
+
+    An answer can also be a function that gets what was sent.
+    """
+
+    address: str
+    answers: dict[tuple[str, str], object]
+    asked: list[Asked]
+
+    @classmethod
+    @contextmanager
+    def serve(cls) -> Generator["FakeApi"]:
+        answers: dict[tuple[str, str], object] = {}
+        asked: list[Asked] = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def answer(self) -> None:
+                path, _, query = self.path.partition("?")
+                sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                key = self.headers.get("Authorization")
+                content = json.loads(sent) if sent else None
+                asked.append(Asked(self.command, path, key, content))
+                found = answers.get((self.command, path), NOT_FOUND)
+                found = found(content) if callable(found) else found
+                answer = found if isinstance(found, Answer) else Answer(found)
+                self.send_response(answer.code)
+                if answer.location:
+                    self.send_header("Location", answer.location)
+                self.end_headers()
+                self.wfile.write(_as_sent(answer.content, query))
+
+            do_GET = do_POST = do_PATCH = do_PUT = do_DELETE = answer  # noqa: N815
+
+            def log_message(self, *_: object) -> None:
+                """Quiet."""
+
+        with HTTPServer(("127.0.0.1", 0), Handler) as server:
+            # It looks often whether it should stop, so that no test waits for it.
+            Thread(target=server.serve_forever, args=(0.01,), daemon=True).start()
+            yield cls(f"http://127.0.0.1:{server.server_port}", answers, asked)
+            server.shutdown()
+
+    def written(self) -> list[Asked]:
+        return [one for one in self.asked if one.method != "GET"]
+
+
+def gate_settings(root: Path, api: str) -> Settings:
+    """For tests that ask only GitHub's interface for programs."""
+    return Settings(
+        github="",
+        api=api,
+        state=root,
+        keys=root,
+        work=root,
+        shared_list=root / "none",
+        repositories={"me/app": "app"},
+    )
+
+
+def open_api(root: Path, api: str, repository: str = "me/app") -> GitHubApi:
+    return GitHubApi(gate_settings(root, api), repository)
+
+
+def _as_sent(content: object, query: str) -> bytes:
+    """Lists come in pages, as from GitHub."""
+    if isinstance(content, str):
+        return content.encode()
+    if isinstance(content, list):
+        wanted = {name: int(value[0]) for name, value in parse_qs(query).items()}
+        size = wanted.get("per_page", 30)
+        start = (wanted.get("page", 1) - 1) * size
+        content = content[start : start + size]
+    return json.dumps(content).encode()

@@ -14,8 +14,9 @@ from typing import Final
 from lib.shared_folder import Shared
 from lib.shared_list import read_list
 
-from gatekeeper.answers import Answers
-from gatekeeper.messages import CONFIRM_TOOL
+from gatekeeper.answers import LASTS_SECONDS, answers_about
+from gatekeeper.github_api import GitHubApi
+from gatekeeper.messages import GateError, Wish
 from gatekeeper.mirror import open_mirror
 from gatekeeper.private_files import copies_among, private_among
 from gatekeeper.rules import (
@@ -25,7 +26,7 @@ from gatekeeper.rules import (
     refused_by_contents,
     refused_by_name,
 )
-from gatekeeper.settings import GateError, Settings, read_settings
+from gatekeeper.settings import Settings, read_settings
 from gatekeeper.visibility import is_public
 
 # gate.py tells the hook with these what it is about.
@@ -63,7 +64,7 @@ class Push:
         return refused_by_contents(change, paths, rewrites=rewrites)
 
     def _questions(self) -> list[Question]:
-        if not is_public(self._settings, self._repository):
+        if not is_public(GitHubApi(self._settings, self._repository)):
             return []
         asked = (
             question_about(change, self._private_files_in(change))
@@ -85,17 +86,13 @@ def _stop_for(reasons: Iterable[str | None]) -> None:
         raise GateError("\n".join(found))
 
 
-def answers_about(settings: Settings, repository: str) -> Answers:
-    return Answers(settings.state / "answers" / repository)
-
-
 def _how_to_ask(repository: str, questions: Sequence[Question]) -> str:
     calls = [json.dumps({"repository": repository, **asdict(one)}) for one in questions]
     return "\n".join(
         [
             "Nothing was pushed yet. Everyone can read this repository, so the person you "
-            f"work for has to say yes first. Call the tool {CONFIRM_TOOL} with exactly "
-            "this, then push again:",
+            f"work for has to say yes first. Call the tool {Wish.CONFIRM_PUSH} with "
+            f"exactly this, then push again within {LASTS_SECONDS // 60} minutes:",
             *calls,
         ]
     )

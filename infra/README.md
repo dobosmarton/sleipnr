@@ -265,7 +265,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/share.sh`](scripts/share.sh) | Runs on the server: saves which files a project shares |
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
 | [`scripts/check.sh`](scripts/check.sh) | Runs on the server: the tests |
-| [`gatekeeper/`](gatekeeper) | Not installed yet: will let agents push to GitHub without having the key. [`rules.py`](gatekeeper/rules.py) says what they may push |
+| [`gatekeeper/`](gatekeeper) | Not installed yet: will let agents push to GitHub and open pull requests without having the key. [`rules.py`](gatekeeper/rules.py) says what they may do |
 
 ## How it protects you
 

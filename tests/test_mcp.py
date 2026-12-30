@@ -1,14 +1,14 @@
-"""Offline tests of the tool that asks you for a yes."""
+"""Offline tests of how an agent finds and uses the tools."""
 
 import io
 import json
 from pathlib import Path
 
 import pytest
-from gatekeeper.confirm import serve
 from gatekeeper.door import PLACE
-from gatekeeper.messages import CONFIRM_TOOL
-from lib.json_shapes import as_object
+from gatekeeper.mcp import serve
+from gatekeeper.messages import Wish
+from lib.json_shapes import as_object, as_objects
 
 
 def talk(*messages: dict[str, object]) -> list[dict[str, object]]:
@@ -33,12 +33,9 @@ def test_it_introduces_itself_and_leaves_notes_unanswered() -> None:
     assert second == {"jsonrpc": "2.0", "id": "two", "result": {}}
 
 
-def test_claude_code_has_to_ask_you_on_every_call() -> None:
-    """Without this mark, the agent could answer for you."""
-    tools = as_object(ask("tools/list")["result"])["tools"]
-    assert isinstance(tools, list)
-    (tool,) = tools
-    assert tool["_meta"] == {"anthropic/requiresUserInteraction": True}
+def test_it_offers_every_tool() -> None:
+    tools = as_objects(as_object(ask("tools/list")["result"])["tools"])
+    assert {tool["name"] for tool in tools} == set(Wish)
 
 
 @pytest.mark.parametrize(
@@ -46,8 +43,9 @@ def test_claude_code_has_to_ask_you_on_every_call() -> None:
     [
         ("tools/other", None, -32601),
         ("tools/call", None, -32602),
-        ("tools/call", {"name": CONFIRM_TOOL}, -32602),
+        ("tools/call", {"name": Wish.CONFIRM_PUSH}, -32602),
         ("tools/call", {"name": "other", "arguments": {}}, -32602),
+        ("tools/call", {"name": "git-receive-pack", "arguments": {}}, -32602),
     ],
 )
 def test_it_refuses_what_it_does_not_know(
@@ -60,7 +58,7 @@ def test_it_says_so_if_the_gatekeeper_is_not_there(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv(PLACE, str(tmp_path / "none"))
-    answer = ask("tools/call", {"name": CONFIRM_TOOL, "arguments": {}})
+    answer = ask("tools/call", {"name": Wish.CONFIRM_PUSH, "arguments": {}})
     result = as_object(answer["result"])
     assert result["isError"] is True
     assert "can't be reached" in str(result["content"])

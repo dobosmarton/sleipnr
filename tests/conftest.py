@@ -1,10 +1,11 @@
 """Keeps every test away from the sign-ins on this Mac."""
 
 import os
+from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from fakes import FakeGitHub
+from fakes import FakeApi, FakeGitHub
 
 REFUSE = '#!/bin/bash\necho "a test asked the real gh: $*" >&2\nexit 1\n'
 
@@ -30,3 +31,9 @@ def gh(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> FakeGitHub:
     fake = FakeGitHub.create(tmp_path / "gh")
     monkeypatch.setenv("PATH", f"{fake.folder}:{os.environ['PATH']}")
     return fake
+
+
+@pytest.fixture
+def api() -> Generator[FakeApi]:
+    with FakeApi.serve() as fake:
+        yield fake

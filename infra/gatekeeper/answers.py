@@ -8,6 +8,7 @@ from time import time
 from typing import Final
 
 from gatekeeper.rules import Question
+from gatekeeper.settings import Settings
 
 LASTS_SECONDS: Final = 15 * 60
 
@@ -37,6 +38,10 @@ class Answers:
         for note in self._folder.iterdir():
             if _is_old(note):
                 note.unlink(missing_ok=True)
+
+
+def answers_about(settings: Settings, repository: str) -> Answers:
+    return Answers(settings.state / "answers" / repository)
 
 
 def _is_old(note: Path) -> bool:

@@ -1,12 +1,31 @@
-"""The words that both sides of the gatekeeper use, so that they always agree on them."""
+"""What both sides of the gatekeeper say to each other, so that they always agree on it.
 
+A connection starts with one line that says what the project wants: a service of Git, or
+one of the wishes here. After a service, Git itself talks.
+"""
+
+import json
+from collections.abc import Mapping
+from enum import StrEnum
 from typing import Final
 
-# The first line of a connection says one of these, or a service of Git.
-YES: Final = "yes"
-TAKEN: Final = b"{}\n"
-# The agent reads this name in a refusal, and then calls the tool.
-CONFIRM_TOOL: Final = "confirm_push"
+from lib.json_shapes import as_object
+
+
+class Wish(StrEnum):
+    """Agents know these as the names of their tools."""
+
+    CONFIRM_PUSH = "confirm_push"
+    LIST_PULL_REQUESTS = "list_pull_requests"
+    READ_PULL_REQUEST = "read_pull_request"
+    OPEN_PULL_REQUEST = "open_pull_request"
+    CHANGE_PULL_REQUEST = "change_pull_request"
+    COMMENT_ON_PULL_REQUEST = "comment_on_pull_request"
+
+
+class GateError(Exception):
+    """The gatekeeper says no. The agent sees the reason, so it never contains a key."""
+
 
 # Git's own form for an error: four digits for the length, then this and the reason.
 ERROR: Final = b"ERR "
@@ -15,14 +34,20 @@ MOST_BYTES: Final = 65516
 
 
 def refusal(reason: str) -> bytes:
-    """Git shows the reason to the agent as an error from the other side."""
+    """Git can read this too, and shows it to the agent."""
     text = (ERROR + reason.encode(errors="replace"))[: MOST_BYTES - 1] + b"\n"
     return f"{len(text) + LENGTH_DIGITS:04x}".encode() + text
 
 
-def reason_in(answer: bytes) -> str | None:
-    """Why the gatekeeper didn't take a yes. None if it did."""
-    if answer == TAKEN:
-        return None
-    reason = answer[LENGTH_DIGITS:].removeprefix(ERROR).decode(errors="replace")
-    return reason.strip() or "The gatekeeper didn't answer."
+def success(result: Mapping[str, object]) -> bytes:
+    return json.dumps(result).encode() + b"\n"
+
+
+def result_in(answer: bytes) -> dict[str, object]:
+    """Raises an error with the reason if the gatekeeper said no."""
+    if answer[LENGTH_DIGITS:].startswith(ERROR):
+        reason = answer[LENGTH_DIGITS:].removeprefix(ERROR)
+        raise GateError(reason.decode(errors="replace").strip())
+    if not answer:
+        raise GateError("The gatekeeper didn't answer.")
+    return as_object(json.loads(answer))

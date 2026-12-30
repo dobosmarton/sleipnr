@@ -4,7 +4,8 @@ import json
 from pathlib import Path
 
 import pytest
-from gatekeeper.settings import GateError, Settings, read_settings
+from gatekeeper.messages import GateError
+from gatekeeper.settings import Settings, read_settings
 
 
 @pytest.fixture
@@ -27,6 +28,16 @@ def test_each_repository_has_its_own_key(settings: Settings) -> None:
 def test_an_empty_file_is_no_key(settings: Settings) -> None:
     (settings.keys / "me@app").write_text("\n")
     assert settings.key_of("me/app") is None
+
+
+@pytest.mark.parametrize("key", [b"made-up\nmade-up", b"made up", b"made-up\xff"])
+def test_a_damaged_key_is_refused_without_showing_it(
+    settings: Settings, key: bytes
+) -> None:
+    (settings.keys / "me@app").write_bytes(key)
+    with pytest.raises(GateError) as found:
+        settings.key_of("me/app")
+    assert str(found.value).startswith("The key for me/app is damaged.")
 
 
 @pytest.mark.parametrize("name", ["me/other", "me/app.git", "", "../me/app"])

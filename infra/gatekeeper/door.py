@@ -1,4 +1,4 @@
-"""The project's side: brings its Git to the gatekeeper, and takes your yes there.
+"""The project's side: brings its Git and the wishes of its agent to the gatekeeper.
 
 Git runs it as git-remote-sleipnr for every address that starts with sleipnr::, and a
 setting turns those on GitHub into such. It has no rights and knows no key.
@@ -14,7 +14,7 @@ from contextlib import contextmanager
 from threading import Thread
 from typing import Final
 
-from gatekeeper.messages import YES, reason_in
+from gatekeeper.messages import GateError, Wish, result_in
 
 CHUNK_BYTES: Final = 64 * 1024
 # Tests put another place here. It gives no rights, because the gatekeeper has the rules.
@@ -31,13 +31,14 @@ def connect(request: Mapping[str, object]) -> Generator[socket.socket]:
         yield gate
 
 
-def pass_on_yes(question: Mapping[str, object]) -> str | None:
-    """The reason, if the gatekeeper didn't take it."""
+def ask(wish: Wish, details: Mapping[str, object]) -> dict[str, object]:
+    """What the gatekeeper answers. If it says no, an error with the reason."""
     try:
-        with connect({**question, "do": YES}) as gate, gate.makefile("rb") as answers:
-            return reason_in(answers.read())
+        with connect({**details, "do": wish}) as gate, gate.makefile("rb") as answers:
+            answer = answers.read()
     except OSError as problem:
-        return UNREACHABLE.format(problem)
+        raise GateError(UNREACHABLE.format(problem)) from problem
+    return result_in(answer)
 
 
 def bring_git(repository: str) -> None:

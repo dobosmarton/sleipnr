@@ -7,6 +7,8 @@ from gatekeeper.rules import (
     question_about,
     refused_by_contents,
     refused_by_name,
+    refused_to_open,
+    refused_to_write,
 )
 
 NOTHING = "0" * 40
@@ -45,6 +47,18 @@ def test_only_the_workflows_themselves_are_out_of_bounds() -> None:
     assert refused_by_contents(change, near, rewrites=False) is None
     inside = [".github/workflows/a.yml"]
     assert refused_by_contents(change, inside, rewrites=False)
+
+
+def test_pull_requests_come_from_the_agents_own_branches() -> None:
+    assert refused_to_open("agent/fix") is None
+    assert refused_to_open("main")
+    assert refused_to_open("someone:agent/fix")
+
+
+def test_the_agent_writes_only_in_its_own_pull_requests() -> None:
+    assert refused_to_write("agent/fix", is_from_here=True) is None
+    assert refused_to_write("agent/fix", is_from_here=False)
+    assert refused_to_write("fix", is_from_here=True)
 
 
 def test_you_get_asked_about_new_branches_and_private_files() -> None:

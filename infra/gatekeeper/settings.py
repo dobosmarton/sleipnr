@@ -1,15 +1,19 @@
 """What the gatekeeper of one project knows. Only the admin of the server can change it."""
 
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Final
 
 from lib.json_shapes import as_object
 
+from gatekeeper.messages import GateError
 
-class GateError(Exception):
-    """The agent sees this message, so it never contains a key."""
+# If a key has anything else in it, such as a second line, Python's error shows the whole key,
+# and the agent reads those errors.
+PROPER_KEY: Final = re.compile(r"[!-~]+")
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,12 +34,17 @@ class Settings:
     def refuse_others(self, repository: str) -> None:
         """Raises an error if this repository isn't one of the project's."""
         if repository not in self.repositories:
-            raise GateError(f"This project doesn't use {repository}.")
+            own = ", ".join(self.repositories)
+            raise GateError(f"This project doesn't use {repository}, only {own}.")
 
     def key_of(self, repository: str) -> str | None:
         """Without a key, only public code can be read."""
         file = self.keys / file_name(repository)
-        key = file.read_text().strip() if file.exists() else ""
+        key = file.read_text(errors="replace").strip() if file.exists() else ""
+        if key and not PROPER_KEY.fullmatch(key):
+            raise GateError(
+                f"The key for {repository} is damaged. Tell the person you work for."
+            )
         return key or None
 
 

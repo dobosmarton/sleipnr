@@ -1,4 +1,7 @@
-"""What an agent may push. Nothing here knows Git or GitHub, so every rule is easy to test."""
+"""What an agent may push, and where it may write.
+
+Nothing here talks to Git or GitHub, so every rule is easy to test.
+"""
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
@@ -65,6 +68,27 @@ def refused_by_contents(
         )
     if workflows := sorted(path for path in paths if path.startswith(WORKFLOWS)):
         return f"Only a person changes what GitHub runs: {', '.join(workflows)}."
+    return None
+
+
+def refused_to_open(branch: str) -> str | None:
+    """The reason, if the agent can't open a pull request from this branch."""
+    if not branch.startswith(OF_THE_AGENT):
+        return f"{branch} is not yours. Your branches start with {OF_THE_AGENT}."
+    return None
+
+
+def refused_to_write(branch: str, *, is_from_here: bool) -> str | None:
+    """The reason, if the agent can't write in the pull request from this branch.
+
+    What it writes appears under your name. Someone else can use the same name for a branch
+    in a copy of the repository, so that doesn't count.
+    """
+    if not is_from_here or not branch.startswith(OF_THE_AGENT):
+        return (
+            "This pull request is not yours. You can only write in those from this "
+            f"repository's branches that start with {OF_THE_AGENT}."
+        )
     return None
 
 
