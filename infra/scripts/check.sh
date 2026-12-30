@@ -91,6 +91,26 @@ idle_check_works() {
   systemctl is-active sleipnr-idle.timer && systemctl is-enabled sleipnr-idle.timer &&
     [ "$(systemctl show -p Result --value sleipnr-idle.service)" = success ]
 }
+updates_itself() {
+  local settings
+  settings=$(apt-config dump --format '%f=%v%n') && installed unattended-upgrades &&
+    grep -qx 'APT::Periodic::Update-Package-Lists=1' <<< "$settings" &&
+    grep -qx 'APT::Periodic::Unattended-Upgrade=1' <<< "$settings" &&
+    grep -qx 'Unattended-Upgrade::Origins-Pattern::=site=pkgs.tailscale.com' <<< "$settings"
+}
+updates_soon_after_a_start() {
+  local unit=apt-daily-upgrade
+  systemctl is-active "$unit.timer" && systemctl is-enabled "$unit.timer" &&
+    [ "$(systemctl show -p RandomizedDelayUSec --value "$unit.timer")" = 5min ] &&
+    grep -qw apt-daily.service <<< "$(systemctl show -p Wants --value "$unit.service")"
+}
+# After days of sleep, the updates need a few minutes. A new server gets its first ones a day later.
+just_started() { [ "$(cut -d. -f1 /proc/uptime)" -lt $((15 * 60)) ]; }
+in_last_3_days() { [ -n "$(find "$1" -mtime -3)" ]; }
+looked_for_updates() { just_started || in_last_3_days /var/lib/apt/periodic/update-success-stamp; }
+installed_updates() {
+  just_started || in_last_3_days /var/lib/apt/periodic/upgrade-stamp || in_last_3_days /etc/machine-id
+}
 only_tailscale_listens() {
   local listeners
   listeners=$(ss -Htlnp) && ! grep -vE '(127\.[0-9.]+|\[::1\])(%[a-z0-9]+)?:[0-9]+ |"tailscaled"' <<< "$listeners"
@@ -184,6 +204,13 @@ show_version() {
   fi
 }
 
+# Also news: the updates of today are done, and these came later.
+show_waiting_updates() {
+  local waiting
+  waiting=$(apt list --upgradable 2> /dev/null | grep -E '^(tailscale/|[^ ]+-security)' | cut -d/ -f1 | xargs)
+  [ -z "$waiting" ] || echo "info  the server installs these updates by itself within a day of use: $waiting"
+}
+
 main() {
   local mac=$1 package project other repository
   shift
@@ -194,6 +221,11 @@ main() {
   check "the server pauses after 60 idle minutes" grep -qx IDLE_MINUTES=60 /etc/sleipnr/idle.conf
   check "a start that nobody uses ends after 15 minutes" grep -qx UNUSED_MINUTES=15 /etc/sleipnr/idle.conf
   check "nothing keeps the server on" test ! -e /etc/sleipnr/keep-on
+  check "the server updates itself, Tailscale included" updates_itself
+  check "the updates come soon after a start" updates_soon_after_a_start
+  check "it looked for updates in the last 3 days, unless it just started" looked_for_updates
+  check "its updates worked in the last 3 days, unless it just started or is new" installed_updates
+  show_waiting_updates
   for unit in ssh.socket ssh.service; do
     check "ordinary SSH is off ($unit)" inactive "$unit"
     check "nothing can start it again ($unit)" masked "$unit"

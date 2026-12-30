@@ -25,6 +25,18 @@ add_source() {
     > "/etc/apt/sources.list.d/$name.list"
 }
 
+# The server updates itself soon after a start. Two installations at once would fail, and a new
+# Tailscale would cut off this setup. This is the lock that Ubuntu's own updates take, so they wait
+# until the setup is over, however it ends.
+keep_updates_waiting() {
+  exec 9> /var/lib/apt/daily_lock
+  if ! flock -n 9; then
+    echo "Waiting until the server has updated itself ..."
+    flock 9
+  fi
+  trap 'flock -u 9' EXIT
+}
+
 install_software() {
   add_source rex E28636AC71905C6DDE40C1EDFAA6B80F641307A7 \
     https://pkgs.superlogical.com/rex/keys/rex.asc \
@@ -110,6 +122,30 @@ UNIT
   echo "$uptime 0 $uptime yes" > /run/sleipnr-idle
   systemctl daemon-reload
   systemctl enable -q --now sleipnr-idle.timer
+}
+
+# Ubuntu installs its security updates once a day. But it only looks for new ones up to 12 hours
+# after a start, and draws that time again at every start. A server that pauses would never look.
+install_updates() {
+  cat > /etc/apt/apt.conf.d/60sleipnr << 'CONF'
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+// Ubuntu only updates its own packages. Tailscale is the only way into this server, so it counts too.
+Unattended-Upgrade::Origins-Pattern:: "site=pkgs.tailscale.com";
+CONF
+  mkdir -p /etc/systemd/system/apt-daily-upgrade.{timer,service}.d
+  # A start that nobody uses ends after 15 minutes, and this has to fit in.
+  cat > /etc/systemd/system/apt-daily-upgrade.timer.d/sleipnr.conf << 'CONF'
+[Timer]
+RandomizedDelaySec=5min
+CONF
+  cat > /etc/systemd/system/apt-daily-upgrade.service.d/sleipnr.conf << 'CONF'
+[Unit]
+Wants=apt-daily.service
+After=apt-daily.service
+CONF
+  systemctl daemon-reload
+  systemctl enable -q --now apt-daily-upgrade.timer
 }
 
 install_claude_login() {
@@ -411,11 +447,13 @@ main() {
   export GNUPGHOME=$work
 
   cloud-init status --wait > /dev/null
+  keep_updates_waiting
   install_software
   turn_off_ssh
   turn_off_amazon_agent
   install_programs
   install_idle_check
+  install_updates
   install_claude_login
   hide_programs
   install_networks

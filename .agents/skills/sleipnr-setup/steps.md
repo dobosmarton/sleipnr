@@ -63,6 +63,8 @@ A page opens where the pilot signs in and then clicks **Connect**. The wizard ap
 
 Takes a few minutes. Tailscale asks the pilot once per 12 hours to confirm the sign-in in the browser. "The signing key of … changed" is a reason to stop: check on the maker's site whether they announced a new key.
 
+"Waiting until the server has updated itself" is normal in the first minutes after a start, and can take a few minutes. A new version of Tailscale can cut off a later step for a moment: run the same command again.
+
 "The server still has an older setup" means that this folder has newer code than the server. Nothing is broken, and `setup` brings the server up to date.
 
 On a server that already runs, the projects keep their old settings until the next pause and start. If Final check then fails on a test about a project's programs, sites or network, run `server.py stop` and `server.py start`, after a yes: this closes everything that runs.

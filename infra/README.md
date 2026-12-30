@@ -191,6 +191,7 @@ Opening Rex just to read an old conversation also wakes the server.
 - **Replace a key for GitHub:** delete the old one on [GitHub's page](https://github.com/settings/personal-access-tokens), then run `./sleipnr setup`. It notices that the key doesn't work any more, and asks for a new one.
 - **A project's own tools,** such as languages and package managers, are not part of the setup. Each project installs what it needs in its own home, without admin rights. Ubuntu packages and Docker need those rights, so they don't work yet.
 - **Upgrade Rex and Claude Code:** run `uv run infra/server.py setup private/dev1.json`. It always installs the newest release of both. Claude Code comes from the `latest` channel, because `stable` is about a week behind and can lack the newest models. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
+- **Security updates** need nothing from you. Once a day, within a few minutes after a start, the server looks for them and installs them. That covers Ubuntu and Tailscale. A new server gets its first ones on the next day. An update of Ubuntu's kernel counts from the next pause and start on. A new Tailscale cuts off open terminals of `server.py shell` for a moment, but not Rex, which has its own connection. To change this, see `install_updates` in [`setup.sh`](scripts/setup.sh).
 - **Change how projects are kept apart:** change [`network.sh`](scripts/network.sh) or [`setup.sh`](scripts/setup.sh) and run `server.py setup`. A running project gets most of it only after the next pause and start, so `check` can fail until then.
 - **Get a larger or smaller server:** change `instance_type` in `private/dev1.json`, then run `server.py plan` and `server.py apply`. The wizard doesn't do this by itself, because AWS restarts the server.
 - **Change the first-boot script** in [`server.yaml`](aws/server.yaml): it runs once, so only new servers get the change. Applying it to an existing server still restarts that server.
@@ -220,7 +221,7 @@ The wizard uses the same code as these commands. They are for daily changes, and
 | `server.py join` | Connects a new server to the tailnet | Yes, once |
 | `server.py setup` | Installs or upgrades the software, adds missing project accounts, gives each its own network and starts its Rex | Yes |
 | `server.py connect` | Connects each project's Rex to the tailnet and prints its address. Skips projects that are already online | Yes, once per project |
-| `server.py check` | Tests the firewall, the network, the accounts, the software, the connection to each project and that the projects are kept apart. Shows available updates | No |
+| `server.py check` | Tests the firewall, the network, the accounts, the software, the security updates, the connection to each project and that the projects are kept apart. Shows available updates | No |
 | `server.py start` | Starts a paused server | Yes, and AWS charges for it |
 | `server.py stop` | Pauses the server and closes everything that runs on it | Yes |
 | `server.py shell` | Opens a terminal on the server, as `p1` or as `ubuntu`: `server.py shell private/dev1.json p1`. As `p1` you are in the project's network, so its `localhost` works. Plain `ssh` doesn't do that, and stops working after the server was built again | No |
@@ -317,6 +318,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 - **No way around that network.** Projects can't use cron, which runs programs outside of it, or the server's own Tailscale, which makes connections for whoever asks. If a project's network can't start, its programs don't start either.
 - **Known server.** SSH only accepts the host keys that Tailscale reports for the server.
 - **Tailscale's sign-in links stay with you.** They open in the browser. The wizard takes a link only from Tailscale itself, before the server has let this Mac in, so an agent there can't make it open one. Your own terminal also shows the link, in case you close the page. Rex and coding agents save what they show, so there it stays hidden. Whoever has a link could use it until you do, so leave it out of screenshots.
+- **The server updates itself.** Security updates of Ubuntu and new versions of Tailscale install themselves once a day. `check` fails if that is switched off, or if it last worked more than 3 days ago. No other maker can install something here without you: Rex and Claude Code only change when you run `setup`.
 - **Your devices stay yours.** `check` fails if a project can control a connected Rex app.
 - **Tests that can't run count as failed.** The one exception is a Rex app that isn't connected: `check` can't test it, and says so if Rex still lists it.
 
@@ -353,6 +355,7 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | `The security token included in the request is invalid` | Your sign-in is too old for CloudFormation, although simple commands still work. The wizard signs in again by itself. For a single command, run `aws login --profile MY_PROFILE` first |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | You used plain `ssh`, and this Mac remembers the server from before it was built again. Use `server.py shell`, which asks Tailscale for the server's identity |
 | `FAIL  p1 sees only its own programs`, or `p1's sites open only in p1` | `setup` leaves a running Rex alone, so it still has its old settings. Run `server.py stop` and then `server.py start` |
+| `FAIL  it looked for updates in the last 3 days`, or `its updates worked` | Leave the server on for 15 minutes and run `server.py check` again. If it still fails, open `server.py shell` as `ubuntu` and run `journalctl -u apt-daily -u apt-daily-upgrade` |
 | Rex doesn't start for a project | Its services wait for its network. Open `server.py shell` as `ubuntu` and run `systemctl status sleipnr-network@p1` |
 | Claude doesn't come back after a pause | It probably waited at **Trust this folder?**, as described under [Daily use](#daily-use). The conversation is saved: run `claude --resume` to choose it |
 | The server never pauses | Open `server.py shell` as `ubuntu` and run `journalctl -u sleipnr-idle`. Look for a `keep-on` file or an open terminal |

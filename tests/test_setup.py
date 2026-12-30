@@ -1,5 +1,6 @@
 """Checks the parts of setup.sh whose mistakes the server would ignore without a word."""
 
+import re
 from pathlib import Path
 
 from fakes import INFRA
@@ -10,9 +11,12 @@ SETUP = (INFRA / "scripts/setup.sh").read_text()
 
 def written_to(place: str) -> list[str]:
     """The lines that setup.sh writes to a file."""
-    _, _, after = SETUP.partition(f'cat > "{place}" << ')
+    name = f'"{place}"' if "$" in place else place
+    _, _, after = SETUP.partition(f"cat > {name} << ")
     end, _, rest = after.partition("\n")
-    return rest.partition(f"\n{end}\n")[0].splitlines()
+    text, closed, _ = rest.partition(f"\n{end.strip("'")}\n")
+    assert closed, f"setup.sh writes nothing to {place}"
+    return text.splitlines()
 
 
 GATEKEEPER = written_to("/etc/systemd/system/$unit@.service")
@@ -39,6 +43,46 @@ def test_the_servers_tailscale_is_closed_before_a_project_exists() -> None:
     assert "chmod 0700 /run/tailscale" in networks
     main = SETUP.partition("main() {")[2]
     assert main.index("install_networks") < main.index("add_project")
+
+
+def test_updates_wait_until_the_setup_is_over() -> None:
+    """A new Tailscale would cut off the setup, and only one can install at a time."""
+    main = SETUP.partition("\nmain() {")[2]
+    assert main.index("keep_updates_waiting") < main.index("install_software")
+    keep_waiting = SETUP.partition("keep_updates_waiting() {")[2].partition("\n}\n")[0]
+    assert "exec 9> /var/lib/apt/daily_lock" in keep_waiting
+    assert "trap 'flock -u 9' EXIT" in keep_waiting
+    assert SETUP.count("flock -u") == 1
+
+
+def test_setup_switches_the_updates_on() -> None:
+    assert "\n  install_updates\n" in SETUP.partition("\nmain() {")[2]
+    assert "systemctl enable -q --now apt-daily-upgrade.timer" in SETUP
+
+
+def test_only_tailscale_updates_itself_besides_ubuntu() -> None:
+    """Every maker on this list can install programs here as root, at any time."""
+    makers = [
+        line
+        for line in written_to("/etc/apt/apt.conf.d/60sleipnr")
+        if line.startswith("Unattended-Upgrade::")
+    ]
+    assert makers == [
+        'Unattended-Upgrade::Origins-Pattern:: "site=pkgs.tailscale.com";'
+    ]
+
+
+def test_updates_fit_into_a_start_that_nobody_uses() -> None:
+    timer = written_to("/etc/systemd/system/apt-daily-upgrade.timer.d/sleipnr.conf")
+    assert timer == ["[Timer]", "RandomizedDelaySec=5min"]
+    unused = re.search(r"UNUSED_MINUTES=(\d+)", SETUP)
+    assert unused
+    assert int(unused[1]) >= 15
+
+
+def test_updates_are_looked_for_before_they_are_installed() -> None:
+    service = written_to("/etc/systemd/system/apt-daily-upgrade.service.d/sleipnr.conf")
+    assert {"Wants=apt-daily.service", "After=apt-daily.service"} <= set(service)
 
 
 def test_the_gatekeeper_sees_only_what_is_listed() -> None:
