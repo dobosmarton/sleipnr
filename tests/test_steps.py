@@ -181,6 +181,34 @@ class TestServer:
         assert context.files.server().image == image
 
 
+class TestSoftware:
+    @pytest.mark.parametrize(
+        ("on_the_server", "answer"),
+        [
+            (frozenset({"claude p1"}), "Not all software is installed"),
+            (frozenset({"setup of-last-week"}), "still has an older setup"),
+        ],
+    )
+    def test_a_new_server_and_an_older_setup_are_not_mixed_up(
+        self,
+        context: Context,
+        monkeypatch: pytest.MonkeyPatch,
+        on_the_server: frozenset[str],
+        answer: str,
+    ) -> None:
+        monkeypatch.setattr(Context, "facts", lambda _self: Facts(on_the_server))
+        with pytest.raises(NotYetError, match=answer):
+            machine.check_software(context)
+
+    def test_the_newest_setup_is_done(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, setup_id = servers.setup_script(DEV1)
+        newest = Facts(frozenset({f"setup {setup_id}"}))
+        monkeypatch.setattr(Context, "facts", lambda _self: newest)
+        assert "Claude Code" in machine.check_software(context)
+
+
 class TestJoining:
     def test_a_sleeping_server_has_joined(
         self, context: Context, use_aws: UseAws, monkeypatch: pytest.MonkeyPatch

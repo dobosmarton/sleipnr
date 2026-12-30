@@ -14,7 +14,7 @@ from lib.progress import working
 from lib.project_sync import compare_now, shared_list, sync_now
 from lib.screen import insist
 from lib.server_config import Server
-from lib.step import NotYetError, Step
+from lib.step import NotYetError, Step, below_each_other
 from lib.sync_agent import sync_agent
 
 from steps.context import Context
@@ -41,7 +41,7 @@ def check_files(context: Context) -> str:
         raise NotYetError("This Mac may not exchange files in the background yet.")
     if not all(agent_of(context, project).is_installed() for project in projects):
         raise NotYetError("The program that does this isn't running on this Mac.")
-    return "\n     ".join(compared(context, project) for project in projects)
+    return below_each_other(compared(context, project) for project in projects)
 
 
 def compared(context: Context, project: str) -> str:

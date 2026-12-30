@@ -63,6 +63,8 @@ A page opens where the pilot signs in and then clicks **Connect**. The wizard ap
 
 Takes a few minutes. Tailscale asks the pilot once per 12 hours to confirm the sign-in in the browser. "The signing key of … changed" is a reason to stop: check on the maker's site whether they announced a new key.
 
+"The server still has an older setup" means that this folder has newer code than the server. Nothing is broken, and `setup` brings the server up to date.
+
 On a server that already runs, the projects keep their old settings until the next pause and start. If Final check then fails on a test about a project's programs, sites or network, run `server.py stop` and `server.py start`, after a yes: this closes everything that runs.
 
 ## Projects
@@ -72,6 +74,16 @@ One page per project, where the pilot clicks **Connect**. Each project's device 
 ## Your code
 
 Nothing to do. The Mac packs each project and sends it to `~/work`. A folder that is already there is never changed, except for the name and email of new commits. "Commits with an old name or email" means that the config has newer ones, and `setup` sets them. "Not on the server yet" on a server that worked before means that somebody renamed or deleted the folder there: ask the pilot before you have them run `setup`, which brings the old copy from the Mac again.
+
+## GitHub keys
+
+For each repository on GitHub, a page opens with a limited key that is filled in except for the repository. The pilot checks that the browser is signed in with the project's account, chooses **Only select repositories** and the repository, clicks **Generate token**, and pastes the key into the wizard's window. Say before this step that the key goes **only there**: a pilot has pasted it into the conversation before. It lasts 90 days, and then `setup` asks for a new one.
+
+- **"… doesn't open …" or "may not change …":** the pilot opens the key on [GitHub's page](https://github.com/settings/personal-access-tokens), chooses the repository there, and pastes the same key again.
+- **"It belongs to …":** the browser is signed in with another account. The pilot switches there and makes a new key.
+- **The page doesn't offer the owner of the repository:** GitHub has no limited keys for it. The pilot presses Enter without a key and chooses `gh`, which puts their sign-in on the server. It opens everything that the account can reach, so for a client's code ask first whether the client agrees.
+- **An organization has to approve the key:** the pilot keeps it in their password manager, presses Enter without a key and chooses `none`. Later they take `without_key` out of `private/NAME.json` and run `setup` again.
+- **"Doesn't reach …":** the key is good, but the way through the gatekeeper isn't. `uv run infra/server.py check private/NAME.json` narrows it down.
 
 ## Shared files
 

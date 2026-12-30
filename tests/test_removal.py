@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import pytest
-from fakes import DEV1, FakeScreen, config_with
+from fakes import CLIENT, DEV1, FakeScreen, config_with
 from lib import phone_list, rex, servers
 from lib.common import InfraError
 from lib.comparison import Result
@@ -130,6 +130,13 @@ def test_with_a_working_key_the_list_leaves_out_what_is_already_gone(
     assert "devices" not in hint
     assert "Claude" not in hint
     assert "If you set up dev1 again, leave the rest as it is" in hint
+
+
+def test_the_keys_on_github_are_only_yours_to_delete(context: Context) -> None:
+    assert "GitHub" not in removal.by_hand(context)
+    server = context.server().model_copy(update={"github": {"p1": CLIENT}})
+    context.files.save_server(server)
+    assert "signed in as ann-client" in removal.by_hand(context)
 
 
 def share_something(context: Context) -> None:

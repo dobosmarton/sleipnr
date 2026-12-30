@@ -9,6 +9,7 @@ One command sets up a client's server, connects it to a private network, install
 - [Before you start](#before-you-start)
 - [Set up a server](#set-up-a-server)
 - [Bring your code](#bring-your-code)
+- [Keys for GitHub](#keys-for-github)
 - [Share keys and data](#share-keys-and-data)
 - [Daily use](#daily-use)
 - [Change something](#change-something)
@@ -69,6 +70,7 @@ What needs you appears in a frame called **Your turn**, and questions are yellow
 | Software | Confirm your Tailscale sign-in. That lasts 12 hours |
 | Projects | On the page that opens, click **Connect**, once per project |
 | Your code | Nothing |
+| GitHub keys | Create a [key for each repository](#keys-for-github) on GitHub's page, and paste it. It lasts 90 days |
 | Shared files | The first time, allow this Mac to exchange them without asking you every 12 hours |
 | Claude | Approve, then copy the token and paste it where it asks, once per project. It lasts a year |
 | Rex on this Mac | Once per project: the wizard opens Rex's **Add Remote Host** window and copies the address. Paste it and confirm. The first time, macOS asks whether your terminal may control Rex: click **Allow**. Turn **Remote Control** off if the wizard asks |
@@ -97,10 +99,28 @@ The wizard asks where the code of each project is. Drag its folder from the Find
 
 - **Each project has its own GitHub account,** because you can have one for each client. The wizard looks which of the accounts in GitHub's own command, `gh`, can change the code, and asks you only if there is more than one. It doesn't matter which one `gh` uses at that moment. All private code of a project has to open with the same account, so code of another client goes into another project. Add an account with `gh auth login`.
 - **Commits on the server** carry the name of that account and an email address. The wizard suggests GitHub's own address for the account, which hides yours, or what the folder on your Mac uses if that is special.
-- **The server needs no key.** Your Mac opens the repository with your own sign-in and sends it over the private network. Fetching from a private repository on the server, and pushing to any, needs a key there, and the wizard doesn't set one up yet.
+- **The server needs no key for this.** Your Mac opens the repository with your own sign-in and sends it over the private network. What the agent does on GitHub later needs a [key](#keys-for-github).
 - **Some things stay here:** stashes, hooks and the settings of the repository, except the name and email for commits. Submodules arrive as empty folders, and a repository inside another one as plain files.
 - **It happens once.** A folder that is already on the server is never changed, except for the name and email of new commits. From then on, the two copies are separate, so move work between them with Git.
 - **Installing the project's tools** is up to you or the agent, in the project's own account.
+
+## Keys for GitHub
+
+An agent pushes its branches and opens pull requests through a gatekeeper on the server. The gatekeeper holds the key, and the agent never sees it. [How it protects you](#how-it-protects-you) says what the agent may do.
+
+For each repository on GitHub, the wizard opens GitHub's page for a new key and fills in everything but the repository:
+
+1. Check that you are signed in with the project's account. Your browser may use another one.
+2. Under **Repository access**, choose **Only select repositories** and the one that the wizard names.
+3. Click **Generate token**, copy the key, and paste it into the wizard's window. It stays hidden. Never paste it anywhere else.
+
+The wizard asks GitHub what the key opens before it saves it. It refuses a key of another account and one that can't change the repository, and warns you if the key opens other private repositories too. Then it tries the connection from the project.
+
+- **Keys last 90 days.** `./sleipnr status` shows the last day. After it, the agent gets told that the key has to be replaced, and `./sleipnr setup` asks you for a new one.
+- **Some repositories take no limited key,** such as one of somebody else that you were invited to, or of an organization that forbids them. Press Enter without a key and choose `gh`. The gatekeeper then holds the sign-in that `gh` on this Mac has. It opens everything that this account can reach, so take it only if there is no other way. Sign-ins from newer versions of `gh` last only a few hours, and the wizard refuses those. `gh auth login --no-expiring` makes one that lasts.
+- **An organization may have to approve the key first.** Keep it in your password manager until then, and choose `none` for now.
+- **You can go on without a key.** Choose `none`. The wizard remembers it as `without_key` in `private/dev1.json`. Take that out to be asked again.
+- **Your email address:** when GitHub tests a pull request, it makes a commit in your name. Everyone can see that address in a public repository, unless **Keep my email addresses private** is on in your [email settings](https://github.com/settings/emails).
 
 ## Share keys and data
 
@@ -160,7 +180,8 @@ Opening Rex just to read an old conversation also wakes the server.
 
 - **Add a project, or more code:** run `./sleipnr add`. New projects are called `p2`, `p3` and so on, because device names can end up in public certificate logs.
 - **A repository has a new name or address:** change `place` in `private/dev1.json`, then run `./sleipnr setup`. The code arrives in a new folder with the new name. The old folder stays on the server, so look for unsaved work there before you delete it.
-- **Another GitHub account or email address for a project:** change it under `github` in `private/dev1.json`, or take the project out there to be asked again. Then run `./sleipnr setup`. Commits that are already made keep their author.
+- **Another GitHub account or email address for a project:** change it under `github` in `private/dev1.json`, or take the project out there to be asked again. Then run `./sleipnr setup`. Commits that are already made keep their author, and another account needs new keys.
+- **Replace a key for GitHub:** delete the old one on [GitHub's page](https://github.com/settings/personal-access-tokens), then run `./sleipnr setup`. It notices that the key doesn't work any more, and asks for a new one.
 - **A project's own tools,** such as languages and package managers, are not part of the setup. Each project installs what it needs in its own home, without admin rights. Ubuntu packages and Docker need those rights, so they don't work yet.
 - **Upgrade Rex and Claude Code:** run `uv run infra/server.py setup private/dev1.json`. It always installs the newest release of both. Claude Code comes from the `latest` channel, because `stable` is about a week behind and can lack the newest models. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
 - **Change how projects are kept apart:** change [`network.sh`](scripts/network.sh) or [`setup.sh`](scripts/setup.sh) and run `server.py setup`. A running project gets most of it only after the next pause and start, so `check` can fail until then.
@@ -177,7 +198,7 @@ Opening Rex just to read an old conversation also wakes the server.
 ./sleipnr remove dev1
 ```
 
-It lists what it will delete, and starts only after you type the server's name. At the end it lists what only you can remove, such as the shortcut on the iPhone. If you set up the same server again, you can leave those: `setup` uses them again, and deletes its old key in Tailscale. The exception is a Tailscale key that no longer works. Then the list starts with the devices, and an old device blocks the next server with the same name.
+It lists what it will delete, and starts only after you type the server's name. At the end it lists what only you can remove, such as the shortcut on the iPhone. If you set up the same server again, you can leave those: `setup` uses them again, and deletes its old key in Tailscale. There are two exceptions. A Tailscale key that no longer works: then the list starts with the devices, and an old device blocks the next server with the same name. And the keys for GitHub: nobody can read them any more, but GitHub still accepts them, so delete them there.
 
 The AWS account and the tailnet stay. The config files move to a backup folder in `private/`.
 
@@ -230,7 +251,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | `disk_gib` | Size of the disk, at least 20. Never change it for an existing server |
 | `projects` | Project accounts on the server: `p1`, `p2` and so on |
 | `github` | The GitHub account of each project, and the author of its commits, as in `{"p1": {"login": "me", "name": "Me", "email": "me@example.com"}}`. `"p1": "none"` means that you were asked, and it has none |
-| `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"], "shared_files": ["notes"]}]}`. `place` is a folder or a Git address. With an address, `folder` is the copy on this Mac that has the shared files. `private_files` only go to the server, and `shared_files` go both ways. A folder with `"shared_files": ["."]` is no code: it is shared as a whole, next to the code |
+| `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"], "shared_files": ["notes"]}]}`. `place` is a folder or a Git address. With an address, `folder` is the copy on this Mac that has the shared files. `private_files` only go to the server, and `shared_files` go both ways. A folder with `"shared_files": ["."]` is no code: it is shared as a whole, next to the code. `"without_key": true` means that you were asked for a [key](#keys-for-github), and it has none |
 
 **`private/dev1.tailnet.json`**, the network around it, as in [this example](tailnet.example.json):
 
@@ -265,7 +286,8 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/share.sh`](scripts/share.sh) | Runs on the server: saves which files a project shares |
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
 | [`scripts/check.sh`](scripts/check.sh) | Runs on the server: the tests |
-| [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves their keys. The wizard doesn't run it yet |
+| [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves a key for one of them |
+| [`scripts/look_at_keys.sh`](scripts/look_at_keys.sh) | Runs on the server: tells the wizard whether these keys still work |
 | [`gatekeeper/`](gatekeeper) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.py`](gatekeeper/rules.py) says what they may do |
 
 ## How it protects you
@@ -281,7 +303,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 - **Your code comes without your keys.** A sign-in that is part of a Git address or of a repository's settings never leaves the Mac. Ignored files leave it only if you share them.
 - **Shared files stay between your Mac and the server.** No other company stores them. Each project has an account that can only exchange the files on its list, and only the admin's account can change that list. This Mac uses it without your confirmation, so the wizard first tests that it refuses commands, terminals, tunnels and copying other files. `check` tests it again.
 - **An agent can't use shared files to reach your Mac.** The Mac doesn't trust what comes back: it takes no programs, hidden files, links or new kinds of files, and nothing that arrives can be started. Still, treat a returned file like anything an agent wrote.
-- **A gatekeeper holds the keys for GitHub.** Each project has its own, in an account that the project can't enter. An agent can push only to branches that start with `agent/`, and can't merge. Before something new from it goes to a public repository, you get asked. The gatekeeper sees none of the server except a short list of files, and reaches the internet but not the server, the tailnet or AWS's facts. `check` tests that the project can't read the keys.
+- **A gatekeeper holds the keys for GitHub.** Each project has its own, in an account that the project can't enter. An agent can push only to branches that start with `agent/`, and can't merge. Before something new from it goes to a public repository, you get asked. The gatekeeper sees none of the server except a short list of files, and reaches the internet but not the server, the tailnet or AWS's facts. `check` tests that the project can't read the keys. Each limited key opens one repository, so even a stolen one opens nothing else.
 - **Known sources.** Rex and Claude Code come from their makers' signed package sources. `setup` stops if a signing key isn't the one written in the script.
 - **Programs stay private.** A project sees only its own running programs, not those of the other projects or of the server. Their arguments can hold a password.
 - **Networks stay private.** Each project has its own network with its own `localhost`, so two projects can both run a site on port 3000, and neither can open the other's. A project reaches the internet, but not the server, another project, the tailnet or AWS's facts about the server. Rex still opens a project's site as `localhost` on your Mac.
@@ -308,6 +330,9 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | `Not asked yet: which GitHub account …` | The server is from before the wizard asked this. Run `./sleipnr setup` |
 | `This Mac isn't signed in to GitHub as …` | Run `gh auth login` and sign in with that account. Your other accounts stay signed in |
 | `… uses the GitHub account …, which can't open …` | This code belongs to another account. Run `./sleipnr add` again and choose a new project for it |
+| `The key for … : …` | The reason is behind it. Run `./sleipnr setup`, which asks for a [new key](#keys-for-github) |
+| `The key was not saved, because it doesn't open …` | On GitHub, the key needs **Only select repositories** with this repository. You can change that without making a new key. If an organization owns the repository, somebody there may have to approve the key first |
+| `The key is saved, but … doesn't reach …` | GitHub accepts the key, but the way through the gatekeeper is broken. The rest of the message is what Git said. Run `server.py check` |
 | A shared file doesn't arrive | Run `uv run infra/files.py once private/dev1.json p1` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-files.log`. After moving this folder or the project's, run `./sleipnr files` again |
 | `… stays on the server, because …` | The Mac doesn't take programs or new kinds of files. If you want it, move it with Git |
 | `… file account does not refuse this: …` | The account can do more than it should, so it didn't get access without your confirmation. Run `./sleipnr setup` again. If it stays, don't work around it |

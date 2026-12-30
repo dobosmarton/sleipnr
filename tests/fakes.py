@@ -4,15 +4,17 @@ import json
 import os
 import re
 import subprocess
-from collections.abc import Generator, Sequence
+from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from threading import Thread
+from types import MappingProxyType
 from urllib.parse import parse_qs
 
 from gatekeeper.github_api import GitHubApi
+from gatekeeper.key_check import EXPIRES
 from gatekeeper.settings import Settings
 from lib.aws import AwsError
 from lib.common import read_config
@@ -236,12 +238,14 @@ class FakeGitHub:
         fake._save_accounts([])
         return fake
 
-    def sign_in(self, login: str, *, works: bool = True) -> None:
+    def sign_in(self, login: str, *, works: bool = True, lasts: bool = True) -> None:
         """The last one is the one that gh uses."""
         known = json.loads((self.folder / "status.json").read_text())["hosts"]
         others = [{**one, "active": False} for one in known.get("github.com", [])]
         state = "success" if works else "error"
         new = {"login": login, "active": True, "state": state}
+        if not lasts:
+            new["tokenExpiresAt"] = "2026-12-30T18:00:00Z"
         self._save_accounts([*others, new])
         (self.folder / f"token-of-{login}").mkdir()
         self._answer(login, "user", {"id": 7, "login": login, "name": None})
@@ -279,9 +283,12 @@ class Answer:
     content: object
     code: int = 200
     location: str | None = None
+    # The last day of the key that was used to ask.
+    expires: str | None = None
 
 
 NOT_FOUND = Answer({"message": "Not Found"}, 404)
+ONE_REPOSITORY = MappingProxyType({"me/app": "app"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -314,6 +321,8 @@ class FakeApi:
                 self.send_response(answer.code)
                 if answer.location:
                     self.send_header("Location", answer.location)
+                if answer.expires:
+                    self.send_header(EXPIRES, f"{answer.expires} 09:12:11 UTC")
                 self.end_headers()
                 self.wfile.write(_as_sent(answer.content, query))
 
@@ -332,16 +341,27 @@ class FakeApi:
         return [one for one in self.asked if one.method != "GET"]
 
 
-def gate_settings(root: Path, api: str) -> Settings:
-    """For tests that ask only GitHub's interface for programs."""
+def open_repository(api: FakeApi, repository: str, login: str = "me") -> None:
+    """To every key: it can change this one, and opens no other that is private."""
+    ends = Answer({"login": login}, expires="2027-03-30")
+    api.answers["GET", "/user"] = ends
+    api.answers["GET", "/user/repos"] = [{"full_name": repository}]
+    api.answers["GET", f"/repos/{repository}"] = {}
+    api.answers["GET", f"/{repository}.git/info/refs"] = "refs"
+
+
+def gate_settings(
+    root: Path, api: str, repositories: Mapping[str, str] = ONE_REPOSITORY
+) -> Settings:
+    """For tests that ask only GitHub."""
     return Settings(
-        github="",
+        github=api,
         api=api,
         state=root,
         keys=root,
         work=root,
         shared_list=root / "none",
-        repositories={"me/app": "app"},
+        repositories=repositories,
     )
 
 
@@ -354,8 +374,8 @@ def _as_sent(content: object, query: str) -> bytes:
     if isinstance(content, str):
         return content.encode()
     if isinstance(content, list):
-        wanted = {name: int(value[0]) for name, value in parse_qs(query).items()}
-        size = wanted.get("per_page", 30)
-        start = (wanted.get("page", 1) - 1) * size
+        wanted = parse_qs(query)
+        size = int(wanted.get("per_page", ["30"])[0])
+        start = (int(wanted.get("page", ["1"])[0]) - 1) * size
         content = content[start : start + size]
     return json.dumps(content).encode()

@@ -11,7 +11,7 @@ import subprocess
 from enum import IntEnum
 from typing import Final
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, SecretStr
 
 from lib.common import InfraError, parse
 from lib.git_sign_in import HOST, environment_for
@@ -41,6 +41,8 @@ class SignedIn(BaseModel):
     login: str
     active: bool
     state: str
+    # Only newer sign-ins have it. They last for hours, and gh renews them by itself.
+    expires: str | None = Field(alias="tokenExpiresAt", default=None)
 
 
 class Status(BaseModel):
@@ -71,15 +73,18 @@ def accounts() -> list[str]:
     """Those whose sign-in works, and first the one that gh uses now."""
     if shutil.which("gh") is None:
         return []
+    working = [one for one in _known() if one.state == "success"]
+    return [one.login for one in sorted(working, key=lambda one: not one.active)]
+
+
+def _known() -> list[SignedIn]:
     try:
         answer = _gh("auth", "status", "--json", "hosts")
     except GitHubError as error:
         if "unknown flag" in str(error):
             raise GitHubError("gh is too old. Run brew upgrade gh first.") from error
         raise
-    known = parse(Status, answer).hosts.get(HOST, [])
-    working = [one for one in known if one.state == "success"]
-    return [one.login for one in sorted(working, key=lambda one: not one.active)]
+    return parse(Status, answer).hosts.get(HOST, [])
 
 
 def access(login: str, repository: str) -> Access:
@@ -110,6 +115,17 @@ def sign_in(address: str, account: GitHubAccount | None) -> dict[str, str]:
     if account is None or repository is None:
         return {}
     return environment_for(repository, address, _token_of(account.login))
+
+
+def lasting_sign_in(login: str) -> SecretStr:
+    """To give away. It can do everything that this account can."""
+    token = _token_of(login)
+    if any(one.login == login and one.expires for one in _known()):
+        raise GitHubError(
+            f"The sign-in of gh as {login} lasts only a few hours, and only gh on this "
+            "Mac can renew it. Run gh auth login --no-expiring and sign in again."
+        )
+    return SecretStr(token)
 
 
 def _token_of(login: str) -> str:

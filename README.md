@@ -72,7 +72,9 @@ There are no backups yet, so push your work.
 
 This walks you through everything, one step at a time, and does most of it itself. You can stop and continue whenever you like.
 
-**It brings your code along.** For each project, drag its folder into the window or paste its Git address. Your Mac fetches and sends it, so the server needs no key, not even for a private repository.
+**It brings your code along.** For each project, drag its folder into the window or paste its Git address. Your Mac fetches and sends it, so the server needs no key for that, not even for a private repository.
+
+**Agents work on GitHub without seeing a key.** A gatekeeper on the server holds one for each repository. Through it, an agent pushes its own branches and opens pull requests. Merging stays with you.
 
 **It shares the keys and data that Git ignores.** You choose which. From then on they are the same on your Mac and on the server: save your `.env` here, and it is there a few seconds later. What the agent writes into shared data comes back to your Mac, and keys never do. So the server holds nothing that you can't replace, except work you haven't pushed. `./sleipnr files` changes the choice.
 

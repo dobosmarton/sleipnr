@@ -28,6 +28,7 @@ from lib.watcher import watcher
 from pydantic import BaseModel, Field
 
 from steps.apps import address_of
+from steps.ask_for_key import KEYS
 from steps.cloud import ACCESS, is_signed_in
 from steps.context import Context, sign_in
 from steps.network import CREDENTIALS
@@ -240,6 +241,7 @@ def by_hand(context: Context) -> str:
     name = context.files.name
     return (
         f"{'' if key_works(context) else needs_the_key(context)}"
+        f"{keys_on_github(context)}"
         f"If you set up {name} again, leave the rest as it is: setup uses it again, or "
         "replaces it.\n"
         "If you don't, only you can remove these:\n"
@@ -248,6 +250,20 @@ def by_hand(context: Context) -> str:
         f"  - {name} in Rex on the iPhone, under Remote Hosts. On this Mac too, if it is "
         "still there\n"
         f"  - the key in Tailscale. This Mac's copy is gone: {CREDENTIALS}"
+    )
+
+
+def keys_on_github(context: Context) -> str:
+    """Setup makes new ones, because nobody can read the old ones any more."""
+    server = context.files.server()
+    accounts = [server.account_of(project) for project in server.projects]
+    logins = dict.fromkeys(account.login for account in accounts if account)
+    if not logins:
+        return ""
+    return (
+        "The keys for GitHub are gone with the server, but GitHub still accepts them. "
+        f"Delete those of this server, signed in as {' and '.join(logins)}. Their "
+        f"names start with Sleipnr: {KEYS}\n"
     )
 
 

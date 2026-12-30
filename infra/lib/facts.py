@@ -20,6 +20,11 @@ class FactsError(InfraError):
 class Facts:
     lines: frozenset[str]
 
+    @property
+    def has_a_setup(self) -> bool:
+        """Any, also an older one."""
+        return any(line.startswith("setup ") for line in self.lines)
+
     def is_set_up(self, setup_id: str) -> bool:
         return f"setup {setup_id}" in self.lines
 

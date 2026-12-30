@@ -4,13 +4,17 @@ A step keeps no notes. Its check looks at the real thing each time, so the wizar
 at any point and continue later.
 """
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from typing import Final
 
 from lib.common import InfraError
 from lib.progress import working
 from lib.screen import Screen
+
+# Behind the sign that a line starts with.
+INDENT: Final = " " * 5
 
 
 class NotYetError(InfraError):
@@ -34,6 +38,11 @@ class Step:
     do: Callable[[], None]
     # Not part of the setup itself, such as waking the server for the steps after it.
     only_in_setup: bool = False
+
+
+def below_each_other(results: Iterable[str]) -> str:
+    """For a step that looks at several things."""
+    return f"\n{INDENT}".join(results)
 
 
 def set_up(steps: Sequence[Step], screen: Screen) -> None:

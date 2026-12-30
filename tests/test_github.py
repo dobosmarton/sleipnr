@@ -11,6 +11,7 @@ from lib.github import (
     GitHubError,
     access,
     accounts,
+    lasting_sign_in,
     look_up,
     repository_at,
     sign_in,
@@ -83,6 +84,13 @@ class TestAccounts:
         (gh.folder / "gh").write_text("#!/bin/bash\necho\n")
         with pytest.raises(GitHubError, match="isn't signed in to GitHub as me"):
             access("me", "me/app")
+
+    def test_only_a_sign_in_that_lasts_is_given_away(self, gh: FakeGitHub) -> None:
+        gh.sign_in("ann")
+        gh.sign_in("bob", lasts=False)
+        assert lasting_sign_in("ann").get_secret_value() == "token-of-ann"
+        with pytest.raises(GitHubError, match="gh auth login --no-expiring"):
+            lasting_sign_in("bob")
 
     def test_the_suggested_email_address_hides_the_real_one(
         self, gh: FakeGitHub

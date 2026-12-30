@@ -20,7 +20,17 @@ from lib.facts import open_no_page
 from lib.remote import confirm_in_browser
 from lib.screen import Screen, Terminal
 from lib.step import Step, set_up, show_status
-from steps import apps, cloud, code, mac, machine, network, shared_files, waking
+from steps import (
+    apps,
+    cloud,
+    code,
+    github_keys,
+    mac,
+    machine,
+    network,
+    shared_files,
+    waking,
+)
 from steps.choose_again import choose_again
 from steps.code import add_project
 from steps.context import Context
@@ -31,8 +41,9 @@ STOPPED_BY_CTRL_C: Final = 130
 
 
 def all_steps(context: Context) -> list[Step]:
-    parts = (mac, cloud, network, machine, code, shared_files, apps, waking)
-    return [step for part in parts for step in part.steps(context)]
+    server = (mac, cloud, network, machine)
+    projects = (code, github_keys, shared_files, apps, waking)
+    return [step for part in (*server, *projects) for step in part.steps(context)]
 
 
 def pick_server(screen: Screen, given: Sequence[str]) -> str:

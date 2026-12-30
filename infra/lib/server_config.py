@@ -47,6 +47,8 @@ class Source(BaseModel):
     private_files: list[str] = []
     # The same, but changes on the server come back.
     shared_files: list[str] = []
+    # You were asked, and the server gets no key to work with this repository on GitHub.
+    without_key: bool = False
 
     @model_validator(mode="after")
     def _names_are_safe(self) -> Self:
