@@ -13,7 +13,10 @@ from pathlib import Path, PurePosixPath
 from time import time
 from typing import Final
 
+# Of a file that may come back, so the server can't send more than this either.
 MAX_FILE_BYTES: Final = 50 * 1024**2
+# Of a file that only goes to the server.
+MAX_ONE_WAY_BYTES: Final = 200 * 1024**2
 MAX_FILES: Final = 5_000
 # A file that was written this short ago may not be complete yet.
 SETTLED_AFTER_SECONDS: Final = 1
@@ -39,6 +42,9 @@ class Shared:
 
     to_server: tuple[str, ...] = ()
     both_ways: tuple[str, ...] = ()
+    # Those of to_server that an agent may change until the next version arrives. Only the
+    # Mac has to know them.
+    copies: tuple[str, ...] = ()
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -54,6 +60,12 @@ class Shared:
         """Hidden files are keys and the settings of tools, so they never come back."""
         is_shared = is_plain(path) and is_part_of(path, self.both_ways)
         return is_shared and not is_hidden(path) and not self.is_one_way(path)
+
+    def is_copy(self, path: str) -> bool:
+        return is_part_of(path, self.copies)
+
+    def max_bytes(self, path: str) -> int:
+        return MAX_ONE_WAY_BYTES if self.is_one_way(path) else MAX_FILE_BYTES
 
 
 def is_plain(path: str) -> bool:
@@ -114,7 +126,7 @@ class SharedFolder:
             details = _details(path)
             if details is None:
                 continue
-            if details.st_size > MAX_FILE_BYTES:
+            if details.st_size > shared.max_bytes(name):
                 left_out[name] = "it is too large"
                 continue
             files[name] = self._fingerprint(path, details)
@@ -186,7 +198,7 @@ def fingerprint(contents: bytes) -> str:
 
 def _read(path: Path) -> bytes:
     with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW), "rb") as file:
-        return file.read(MAX_FILE_BYTES + 1)
+        return file.read(MAX_ONE_WAY_BYTES + 1)
 
 
 def _place(root: Path, name: str) -> Path:

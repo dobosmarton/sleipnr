@@ -8,6 +8,7 @@ from typing import Final
 
 from lib.common import InfraError
 from lib.git import is_address
+from lib.named_files import NOTHING, check_possible, find_all_named, find_named
 from lib.progress import working
 from lib.screen import Screen
 from lib.server_config import GitHubAccount, Source
@@ -19,15 +20,15 @@ from lib.sources import (
     find_files,
     folder_name,
     ignored_files,
-    ignored_inside,
     is_same_repository,
     origin_of,
     tracked_at,
 )
-from lib.suggestions import is_key, suggested, why_not
+from lib.suggestions import is_key, is_too_large_to_return, suggested, why_not
 from rich.filesize import decimal
 
-NOTHING: Final = "none"
+from steps.choose_copies import choose_copies, is_copied
+
 ALL: Final = "all"
 THE_MARKED_ONES: Final = "marked"
 
@@ -66,12 +67,7 @@ def _choose_for_address(
             continue
         here = source.model_copy(update={"folder": str(folder)})
         return _choose_from_list(screen, here, folder)
-    nothing: dict[str, object] = {
-        "folder": None,
-        "private_files": [],
-        "shared_files": [],
-    }
-    return source.model_copy(update=nothing)
+    return _with_shared(source.model_copy(update={"folder": None}))
 
 
 def _answer_before(source: Source) -> str:
@@ -81,7 +77,8 @@ def _answer_before(source: Source) -> str:
         return NOTHING
     files = [folder / name for name in source.private_files]
     is_from_list = (
-        source.shared_files
+        source.copied_files
+        or source.shared_files
         or is_same_repository(origin_of(folder), source.place)
         or any(file.is_dir() for file in files)
     )
@@ -109,7 +106,7 @@ def _with_only(
 
     One of them could be a program that you start here.
     """
-    _check_possible(files)
+    check_possible(files)
     _check_not_limited(files)
     folder = _only_folder(files)
     _check_untracked(source, files, account)
@@ -117,12 +114,8 @@ def _with_only(
     _warn_of_other_project(screen, source, folder)
     if not screen.confirm(f"Share this with {folder_name(source)}?"):
         raise SourceError("Then it stays here.")
-    only: dict[str, object] = {
-        "folder": str(folder),
-        "private_files": [one.name for one in files],
-        "shared_files": [],
-    }
-    return source.model_copy(update=only)
+    here = source.model_copy(update={"folder": str(folder)})
+    return _with_shared(here, keys=files)
 
 
 def _check_not_limited(files: list[Ignored]) -> None:
@@ -182,9 +175,9 @@ def _choose_from_list(screen: Screen, source: Source, folder: Path) -> Source:
         ignored = ignored_files(folder)
         marked = _shared_before(source, folder, ignored) or suggested(folder, ignored)
         rows = [*ignored, *(one for one in marked if one not in ignored)]
-        table = "\n".join(_row(one, marked) for one in rows)
+        table = "\n".join(_row(source, one, marked) for one in rows)
     if not rows:
-        return source.model_copy(update={"private_files": [], "shared_files": []})
+        return _with_shared(source)
     screen.say(
         "Git ignores these files, so the code arrives without them. What you share is "
         "the same here and on the server from now on:\n"
@@ -193,7 +186,11 @@ def _choose_from_list(screen: Screen, source: Source, folder: Path) -> Source:
         "that you share. Leave out what can be made again on the server."
     )
     chosen = _ask_for_files(screen, folder, ignored, marked)
-    return _with_shared(source, chosen)
+    keys = [one for one in chosen if is_key(one)]
+    data = [one for one in chosen if one not in keys]
+    copies = choose_copies(screen, source, folder, data)
+    others = [one for one in data if one not in copies]
+    return _with_shared(source, keys, copies, others)
 
 
 def _shared_before(
@@ -203,21 +200,11 @@ def _shared_before(
     found: dict[Ignored, None] = {}
     for name in source.shared.names:
         with suppress(SourceError):
-            found[_find(folder, ignored, name)] = None
+            found[find_named(folder, ignored, name)] = None
     return list(found)
 
 
-def _find(folder: Path, ignored: list[Ignored], name: str) -> Ignored:
-    """By the name in the table, or by the way to something in one of these folders."""
-    for one in ignored:
-        if name == one.name or name in one.ways:
-            return one
-    if found := ignored_inside(folder, ignored, name):
-        return found
-    raise SourceError(f"{name} isn't one of these files.")
-
-
-def _row(ignored: Ignored, marked: Sequence[Ignored]) -> str:
+def _row(source: Source, ignored: Ignored, marked: Sequence[Ignored]) -> str:
     is_marked = ignored in marked
     name = f"{ignored.name}/" if ignored.paths[0].is_dir() else ignored.name
     count = len(ignored.ways)
@@ -227,12 +214,16 @@ def _row(ignored: Ignored, marked: Sequence[Ignored]) -> str:
     if problem := why_not(ignored):
         way = f"can't be shared: {problem}"
     elif is_marked:
-        way = _direction(ignored)
+        way = _direction(source, ignored)
     return f"  {sign} {decimal(ignored.size):>10}  {name}{places}  {way}".rstrip()
 
 
-def _direction(ignored: Ignored) -> str:
-    return _one_way(ignored) if is_key(ignored) else "both ways"
+def _direction(source: Source, ignored: Ignored) -> str:
+    if is_key(ignored):
+        return _one_way(ignored)
+    if is_too_large_to_return(ignored):
+        return "only to the server, because it is large"
+    return "only to the server" if is_copied(source, ignored) else "both ways"
 
 
 def _one_way(ignored: Ignored) -> str:
@@ -259,25 +250,25 @@ def _ask_for_files(
         if answer == ALL:
             return [one for one in ignored if why_not(one) is None]
         try:
-            return _find_all(folder, ignored, answer)
+            return find_all_named(folder, ignored, answer)
         except SourceError as problem:
             screen.say(str(problem))
 
 
-def _find_all(folder: Path, ignored: list[Ignored], answer: str) -> list[Ignored]:
-    names = [name.strip().removesuffix("/") for name in answer.split(",")]
-    found = list(dict.fromkeys(_find(folder, ignored, name) for name in names if name))
-    _check_possible(found)
-    return found
+def _with_shared(
+    source: Source,
+    keys: Sequence[Ignored] = (),
+    copies: Sequence[Ignored] = (),
+    others: Sequence[Ignored] = (),
+) -> Source:
+    """This and nothing else."""
+    lists = {
+        "private_files": _ways(keys),
+        "copied_files": _ways(copies),
+        "shared_files": _ways(others),
+    }
+    return source.model_copy(update=lists)
 
 
-def _check_possible(files: Sequence[Ignored]) -> None:
-    for one in files:
-        if problem := why_not(one):
-            raise SourceError(f"{one.name} can't be shared: {problem}.")
-
-
-def _with_shared(source: Source, chosen: Sequence[Ignored]) -> Source:
-    keys = [way for one in chosen if is_key(one) for way in one.ways]
-    others = [way for one in chosen if not is_key(one) for way in one.ways]
-    return source.model_copy(update={"private_files": keys, "shared_files": others})
+def _ways(files: Sequence[Ignored]) -> list[str]:
+    return [way for one in files for way in one.ways]

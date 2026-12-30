@@ -8,18 +8,21 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from time import time
 from typing import Final
 
 import pytest
 from fakes import DEV1, INFRA
 from lib import transfer
-from lib.comparison import Result
+from lib.comparison import Result, describe
 from lib.config_files import ConfigFiles
 from lib.file_account import Exchange
 from lib.project_sync import ProjectSync, SyncError, shared_list
 from lib.server_config import Source
-from lib.shared_folder import MAX_FILE_BYTES
+from lib.shared_folder import MAX_FILE_BYTES, MAX_ONE_WAY_BYTES
+from lib.sources import folder_name
 from lib.sync_store import SyncStore
+from lib.writers import QUIET_SECONDS
 
 SERVE: Final = """
 import sys
@@ -102,26 +105,34 @@ def real_exchange(folder: Path) -> Generator[Exchange]:
         process.kill()
 
 
-@pytest.fixture
-def pair(tmp_path: Path) -> Generator[Pair]:
-    mac, server = tmp_path / "mac/app", tmp_path / "work/app"
-    mac.mkdir(parents=True)
-    new_server_folder(server)
-    source = Source.model_validate({"place": str(mac), **SHARED})
+@contextmanager
+def connected(folder: Path, source: Source) -> Generator[Pair]:
+    """This one source on both sides, with the real exchange between them."""
     config = DEV1.model_copy(update={"sources": {"p1": [source]}})
-    files = ConfigFiles("dev1", tmp_path / "private")
+    files = ConfigFiles("dev1", folder / "private")
     files.save_server(config)
-    (tmp_path / "list.json").write_text(shared_list(config, "p1"))
+    (folder / "list.json").write_text(shared_list(config, "p1"))
+    name = folder_name(source)
     told: list[str] = []
-    with real_exchange(tmp_path) as exchange:
+    with real_exchange(folder) as exchange:
         yield Pair(
-            mac=Side(mac),
-            server=Side(server),
-            store=SyncStore(files.shared_folder / "p1/app"),
+            mac=Side(Path(source.place)),
+            server=Side(folder / "work" / name),
+            store=SyncStore(files.shared_folder / "p1" / name),
             exchange=exchange,
             project=ProjectSync(files, "p1", told.append),
             told=told,
         )
+
+
+@pytest.fixture
+def pair(tmp_path: Path) -> Generator[Pair]:
+    mac = tmp_path / "mac/app"
+    mac.mkdir(parents=True)
+    new_server_folder(tmp_path / "work/app")
+    source = Source.model_validate({"place": str(mac), **SHARED})
+    with connected(tmp_path, source) as pair:
+        yield pair
 
 
 @pytest.fixture
@@ -344,6 +355,92 @@ class TestKeys:
         assert pair.server.read(".env") is None
 
 
+class TestCopies:
+    """Data that a program on this Mac keeps up to date, such as a database."""
+
+    @pytest.fixture
+    def copies(self, tmp_path: Path) -> Generator[Pair]:
+        mac = Side(tmp_path / "mac/app")
+        mac.write("base.db", "monday")
+        mac.write("tables/a", "a 1")
+        mac.write("tables/b", "b 1")
+        new_server_folder(tmp_path / "work/app")
+        copied = ["base.db", "tables"]
+        with connected(
+            tmp_path, Source(place=str(mac.root), copied_files=copied)
+        ) as pair:
+            assert pair.sync() == Result(same=3, different=0, refused={})
+            yield pair
+
+    def test_an_agent_can_work_with_it_until_the_next_version(
+        self, copies: Pair
+    ) -> None:
+        copies.server.write("base.db", "from the agent")
+        for _ in range(2):
+            assert copies.sync().different == 0
+            assert copies.compare().different == 0
+            assert copies.server.read("base.db") == "from the agent"
+        copies.mac.write("base.db", "tuesday")
+        copies.sync()
+        assert copies.server.read("base.db") == "tuesday"
+        assert copies.mac.read("base.db") == "tuesday"
+        news = "app: base.db changed on the server. Your version replaced it."
+        assert copies.told == [news]
+
+    def test_it_never_comes_back(self, copies: Pair) -> None:
+        copies.server.write("tables/new", "from the agent")
+        copies.server.write("tables/a", "from the agent")
+        copies.sync()
+        assert copies.mac.read("tables/new") is None
+        assert copies.mac.read("tables/a") == "a 1"
+
+    def test_what_is_gone_there_is_sent_again(self, copies: Pair) -> None:
+        (copies.server.root / "base.db").unlink()
+        (copies.server.root / "tables/a").unlink()
+        copies.sync()
+        assert copies.server.read("base.db") == "monday"
+        assert copies.server.read("tables/a") == "a 1"
+
+    def test_it_waits_until_the_program_has_finished(self, copies: Pair) -> None:
+        path = copies.mac.root / "base.db"
+        path.write_text("half of tuesday")
+        a_while_ago = time() - QUIET_SECONDS - 10
+        os.utime(path, (a_while_ago, a_while_ago))
+        with path.open("ab"):
+            result = copies.sync()
+            assert (result.different, result.busy) == (0, ("base.db",))
+            assert "base.db follows when no program here" in describe(result)
+            assert copies.server.read("base.db") == "monday"
+        assert copies.sync().busy == ()
+        assert copies.server.read("base.db") == "half of tuesday"
+        assert copies.told == []
+
+    def test_a_folder_changes_as_a_whole(self, copies: Pair) -> None:
+        copies.mac.write("tables/a", "a 2")
+        (copies.mac.root / "tables/b").write_text("half of b 2")
+        assert copies.sync().busy == ("tables",)
+        assert copies.server.read("tables/a") == "a 1"
+        copies.mac.write("tables/b", "b 2")
+        copies.sync()
+        assert copies.server.read("tables/a") == "a 2"
+        assert copies.server.read("tables/b") == "b 2"
+
+    @pytest.mark.parametrize(
+        ("size", "arrives"),
+        [(MAX_FILE_BYTES + 100, True), (MAX_ONE_WAY_BYTES + 1, False)],
+    )
+    def test_it_can_be_larger_than_what_comes_back(
+        self, copies: Pair, size: int, arrives: bool
+    ) -> None:
+        with (copies.mac.root / "base.db").open("wb") as file:
+            file.truncate(size)
+        copies.mac.settle("base.db")
+        result = copies.sync()
+        assert ("base.db" not in result.refused) is arrives
+        there = (copies.server.root / "base.db").stat().st_size
+        assert (there == size) is arrives
+
+
 class TestWhatAnAgentMightTry:
     @pytest.mark.parametrize(
         ("name", "text", "reason"),
@@ -459,20 +556,7 @@ class TestWholeFolder:
         mac.write(".git/config", "")
         mac.write(".env", "key")
         source = Source(place=str(mac.root), shared_files=["."])
-        config = DEV1.model_copy(update={"sources": {"p1": [source]}})
-        files = ConfigFiles("dev1", tmp_path / "private")
-        files.save_server(config)
-        (tmp_path / "list.json").write_text(shared_list(config, "p1"))
-        told: list[str] = []
-        with real_exchange(tmp_path) as exchange:
-            pair = Pair(
-                mac=mac,
-                server=Side(tmp_path / "work/data"),
-                store=SyncStore(files.shared_folder / "p1/data"),
-                exchange=exchange,
-                project=ProjectSync(files, "p1", told.append),
-                told=told,
-            )
+        with connected(tmp_path, source) as pair:
             assert self.sync(pair) == Result(same=2, different=0, refused={})
             yield pair
 

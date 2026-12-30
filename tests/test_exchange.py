@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 from exchange import Exchange, RequestError, hide_from_git
 from fakes import Repository
+from lib import shared_folder
 from lib.frames import receive_line
 
 LIST = {"app": {"to_server": [".env"], "both_ways": ["notes"]}}
@@ -79,6 +80,18 @@ def test_a_whole_folder_ends_where_it_ends(
 def test_a_key_can_not_be_read(exchange: Exchange) -> None:
     with pytest.raises(RequestError, match="only to the server"):
         ask(exchange, {"do": "get", "folder": "app", "name": ".env"})
+
+
+@pytest.mark.parametrize(("name", "most"), [(".env", 9), ("notes/a.md", 5)])
+def test_what_only_goes_there_can_be_larger(
+    exchange: Exchange, monkeypatch: pytest.MonkeyPatch, name: str, most: int
+) -> None:
+    monkeypatch.setattr(shared_folder, "MAX_FILE_BYTES", 5)
+    monkeypatch.setattr(shared_folder, "MAX_ONE_WAY_BYTES", 9)
+    put = {"do": "put", "folder": "app", "name": name, "modified": 0, "expected": "no"}
+    assert "done" in ask(exchange, {**put, "size": most}, b"x" * most)
+    with pytest.raises(RequestError, match="not allowed"):
+        ask(exchange, {**put, "size": most + 1}, b"x" * (most + 1))
 
 
 def test_without_a_list_nothing_is_shared(tmp_path: Path) -> None:

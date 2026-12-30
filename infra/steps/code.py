@@ -9,6 +9,7 @@ from lib.common import InfraError
 from lib.delivery import deliver, set_author
 from lib.facts import Facts
 from lib.git import is_address
+from lib.named_files import NOTHING
 from lib.screen import Screen
 from lib.server_config import (
     AccountChoice,
@@ -21,7 +22,7 @@ from lib.sources import SourceError, check_address, find_source, folder_name
 from lib.step import NotYetError, Step
 
 from steps.choose_account import choose_account
-from steps.choose_files import NOTHING, choose_shared_files
+from steps.choose_files import choose_shared_files
 from steps.context import Context
 
 # --- The questions ---

@@ -1,13 +1,19 @@
 """One project folder on both sides at one moment, and what follows for each file."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
+from typing import Final
 
 from lib.common import InfraError
 from lib.file_account import ServerFolder
 from lib.shared_folder import EVERYTHING, UNSETTLED, Look, Shared, is_part_of
-from lib.sync_plan import Act, decide, decide_one_way
+from lib.sync_plan import Act, decide, decide_copy, decide_one_way
 from lib.sync_store import Memory
+
+type Decide = Callable[[str | None, str | None, str | None], Act]
+
+# With these, there is nothing to do for now.
+AT_REST: Final = (Act.SAME, Act.LEAVE, Act.LATER)
 
 
 class ComparisonError(InfraError):
@@ -21,6 +27,8 @@ class Result:
     different: int
     # What isn't synced, each with the reason. Most of it stays on the server.
     refused: Mapping[str, str]
+    # Copies that follow later, because a program on this Mac is still writing them.
+    busy: tuple[str, ...] = ()
 
 
 def describe(result: Result) -> str:
@@ -28,7 +36,12 @@ def describe(result: Result) -> str:
     stays = [
         f"\n     {name} isn't synced: {why}" for name, why in result.refused.items()
     ]
-    return f"{result.same} files are the same on both sides{different}{''.join(stays)}"
+    follows = [
+        f"\n     {name} follows when no program here is writing it any more"
+        for name in result.busy
+    ]
+    more = "".join([different, *stays, *follows])
+    return f"{result.same} files are the same on both sides{more}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +56,8 @@ class Comparison:
     links: tuple[str, ...]
     # What isn't synced now, each with the reason.
     left_out: Mapping[str, str]
+    # Shared names of copies that a program on this Mac is still writing.
+    busy: tuple[str, ...] = ()
 
     @property
     def names(self) -> list[str]:
@@ -63,18 +78,41 @@ class Comparison:
             if is_part_of(name, self.links)
         }
 
+    @property
+    def changed_copies(self) -> list[str]:
+        """The shared names of copies that the server doesn't have like this yet."""
+        unfinished = self._unfinished()
+        return [
+            copy
+            for copy in self.shared.copies
+            if any(is_part_of(name, (copy,)) for name in unfinished)
+        ]
+
     def act(self, name: str) -> Act:
-        how = decide_one_way if self.shared.is_one_way(name) else decide
+        if is_part_of(name, self.busy):
+            return Act.WAIT
+        how = self._how_to_decide(name)
         return how(self.here.get(name), self.there.get(name), self.before.get(name))
+
+    def _how_to_decide(self, name: str) -> Decide:
+        if self.shared.is_copy(name):
+            return decide_copy
+        return decide_one_way if self.shared.is_one_way(name) else decide
 
     def result(self, refused: Mapping[str, str]) -> Result:
         refused = {**self.left_out, **refused}
-        open_acts = {name: self.act(name) for name in self.names if name not in refused}
-        undone = [act for act in open_acts.values() if act not in (Act.SAME, Act.LEAVE)]
+        undone = [
+            name
+            for name in self._unfinished()
+            if name not in refused and not is_part_of(name, self.busy)
+        ]
         same = [
             name for name in self.names if self.here.get(name) and self._is_same(name)
         ]
-        return Result(len(same), len(undone), refused)
+        return Result(len(same), len(undone), refused, self.busy)
+
+    def _unfinished(self) -> list[str]:
+        return [name for name in self.names if self.act(name) not in AT_REST]
 
     def _is_same(self, name: str) -> bool:
         return self.here.get(name) == self.there.get(name)
@@ -87,7 +125,8 @@ def compare(
     there: ServerFolder,
     memory: Memory,
 ) -> Comparison:
-    if Shared(tuple(there.to_server), tuple(there.both_ways)) != shared:
+    known_there = (tuple(there.to_server), tuple(there.both_ways))
+    if known_there != (shared.to_server, shared.both_ways):
         raise ComparisonError("The server has an older list. Run ./sleipnr files.")
     links_there = [name for name in there.links if name in shared.names]
     return Comparison(

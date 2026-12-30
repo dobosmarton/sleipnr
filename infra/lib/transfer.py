@@ -51,7 +51,7 @@ class Transfer:
         match act:
             case Act.SAME | Act.LEAVE:
                 is_done = True
-            case Act.WAIT:
+            case Act.WAIT | Act.LATER:
                 is_done = False
             case Act.SEND:
                 is_done = self._send(name)

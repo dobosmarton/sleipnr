@@ -18,7 +18,6 @@ from lib.frames import LATEST_TIME, FrameError, receive_contents, receive_line, 
 from lib.json_shapes import as_object
 from lib.shared_folder import (
     EVERYTHING,
-    MAX_FILE_BYTES,
     File,
     Shared,
     SharedFolder,
@@ -91,7 +90,7 @@ class Exchange:
                 size, modified = len(file.contents), file.modified
                 return {"size": size, "modified": modified}, file.contents
             case "put":
-                size = _number(request.get("size"), MAX_FILE_BYTES)
+                size = _number(request.get("size"), shared.max_bytes(name))
                 modified = _number(request.get("modified"), LATEST_TIME)
                 new = File(receive_contents(requests, size), modified)
                 return {"done": write(root, name, new, expected)}, b""

@@ -87,8 +87,9 @@ class TestChoosing:
         screen.answers = ["data/deep"]
         chosen = choose_shared_files(screen, source, None)
         assert choose_shared_files(screen, chosen, None) == chosen
-        assert "✓    0 bytes  data/deep/  both ways" in screen.shown[-1]
-        assert "    5 bytes  .env\n" in screen.shown[-1]
+        table = screen.shown[-2]
+        assert "✓    0 bytes  data/deep/  both ways" in table
+        assert "    5 bytes  .env\n" in table
 
     def test_what_git_no_longer_ignores_is_no_longer_shared(
         self, screen: FakeScreen, source: Source

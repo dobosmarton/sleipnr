@@ -11,7 +11,13 @@ from pathlib import Path
 from typing import Final
 
 from lib.git import listed
-from lib.shared_folder import MAX_FILE_BYTES, MAX_FILES, is_hidden, is_plain
+from lib.shared_folder import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
+    MAX_ONE_WAY_BYTES,
+    is_hidden,
+    is_plain,
+)
 from lib.sources import Ignored
 from lib.transfer import MAX_BYTES_HERE
 
@@ -44,18 +50,23 @@ def why_not(ignored: Ignored) -> str | None:
         return "a link"
     if ignored.size > MAX_BYTES_HERE:
         return "too large"
-    return too_much(_files_of(ignored))
+    return too_much(_files_of(ignored), MAX_ONE_WAY_BYTES)
 
 
-def too_much(files: Sequence[Path]) -> str | None:
+def too_much(files: Sequence[Path], most_per_file: int) -> str | None:
     if len(files) > MAX_FILES:
         return "too many files"
     sizes = [file.lstat().st_size for file in files]
     if sum(sizes) > MAX_BYTES_HERE:
         return "too large"
-    if any(size > MAX_FILE_BYTES for size in sizes):
+    if any(size > most_per_file for size in sizes):
         return "has a file that is too large"
     return None
+
+
+def is_too_large_to_return(ignored: Ignored) -> bool:
+    """It can still go to the server."""
+    return any(file.lstat().st_size > MAX_FILE_BYTES for file in _files_of(ignored))
 
 
 def files_of_whole(folder: Path) -> list[Path]:

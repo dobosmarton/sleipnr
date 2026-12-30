@@ -14,7 +14,7 @@ Sleipnr is a general harness: it runs projects written in any language. It owns 
 - A key for GitHub goes from the person to the gatekeeper and nowhere else: never into an argument, a message, a config file or a log. `gatekeeper/key_check.py` asks GitHub what it opens before `steps/ask_for_key.py` takes it. A limited key for one repository comes first, and the sign-in of `gh` only if GitHub offers no other.
 - The gatekeeper reads what a project sends, so its unit in `setup.sh` lists everything it can see. It may read all of that, whoever owns it: never add the disk, `/etc` or another project to the list.
 - Code comes in through `lib/delivery.py`, without the files that Git ignores. Setup never installs or runs what came in.
-- Only its owner decides which ignored files a project shares. `lib/project_sync.py` keeps them the same on both sides. Never read the shared files of a real project: test with made-up ones. Keys go only to the server, and the Mac treats everything that comes back as untrusted.
+- Only its owner decides which ignored files a project shares. `lib/project_sync.py` keeps them the same on both sides. Never read the shared files of a real project: test with made-up ones. Keys go only to the server, and so does data that programs on the Mac keep up to date. The Mac treats everything that comes back as untrusted.
 - If a project can't do something from its own account, solve it for every project or not at all.
 
 ## AWS

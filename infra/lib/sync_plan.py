@@ -12,6 +12,7 @@ class Act(Enum):
     SAME = auto()
     WAIT = auto()  # somebody is just writing it
     LEAVE = auto()
+    LATER = auto()  # an agent changed its copy, which it keeps until yours changes
     SEND = auto()
     FETCH = auto()
     DELETE_HERE = auto()
@@ -33,6 +34,13 @@ def decide(here: str | None, there: str | None, before: str | None) -> Act:
     if here is None:
         return Act.FETCH
     return Act.SEND if there is None else Act.SEND_AND_KEEP_OTHER
+
+
+def decide_copy(here: str | None, there: str | None, before: str | None) -> Act:
+    """For data that programs on this Mac keep up to date, and that an agent works with."""
+    act = decide_one_way(here, there, before)
+    is_only_changed_there = here == before and there is not None
+    return Act.LATER if act is Act.SEND and is_only_changed_there else act
 
 
 def decide_one_way(here: str | None, there: str | None, before: str | None) -> Act:

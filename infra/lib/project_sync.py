@@ -2,7 +2,7 @@
 
 import json
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 
@@ -17,6 +17,7 @@ from lib.sources import folder_name
 from lib.stand_ins import StandIns, find_stand_ins
 from lib.sync_store import Memory, SyncStore
 from lib.transfer import Transfer
+from lib.writers import still_written
 
 
 class SyncError(InfraError):
@@ -87,7 +88,9 @@ class FolderSync:
         self, here: Look, stand_ins: StandIns, there: ServerFolder, memory: Memory
     ) -> Comparison:
         keys = {**stand_ins.found, **dict.fromkeys(stand_ins.lost, UNSETTLED)}
-        return compare(self.source.shared, here, keys, there, memory)
+        comparison = compare(self.source.shared, here, keys, there, memory)
+        busy = still_written(self.root, comparison.changed_copies)
+        return replace(comparison, busy=busy)
 
     def _tell_about(self, not_synced: Mapping[str, str], memory: Memory) -> None:
         for name, reason in not_synced.items():
@@ -99,8 +102,8 @@ def shared_list(server: Server, project: str) -> str:
     """What the server has to know. share.sh saves it and exchange.py reads it."""
     folders = {
         folder_name(source): {
-            "to_server": source.private_files,
-            "both_ways": source.shared_files,
+            "to_server": source.shared.to_server,
+            "both_ways": source.shared.both_ways,
         }
         for source in server.sharing(project)
     }

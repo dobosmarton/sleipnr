@@ -20,6 +20,8 @@ from lib.shared_folder import MAX_FILE_BYTES, MAX_FILES, File
 
 GREETING: Final = '{"sleipnr": "shared files"}'
 ANSWER_WITHIN_SECONDS: Final = 60
+# A large file may take longer, but no connection should be slower than this.
+MIN_BYTES_PER_SECOND: Final = 250_000
 
 
 class ExchangeError(InfraError):
@@ -83,7 +85,7 @@ class Exchange:
     def _ask[T: BaseModel](
         self, answer: type[T], request: Mapping[str, object], contents: bytes = b""
     ) -> T:
-        with self._in_time() as (requests, answers):
+        with self._in_time(len(contents)) as (requests, answers):
             send(requests, request, contents)
             return parse(answer, self._line(answers))
 
@@ -95,12 +97,13 @@ class Exchange:
         return line.decode(errors="replace")
 
     @contextmanager
-    def _in_time(self) -> Generator[tuple[IO[bytes], IO[bytes]]]:
+    def _in_time(self, size: int = 0) -> Generator[tuple[IO[bytes], IO[bytes]]]:
         """The other side could otherwise keep this Mac waiting forever."""
         requests, answers = self._process.stdin, self._process.stdout
         if requests is None or answers is None:
             raise ExchangeError("There is no connection.")
-        too_late = Timer(ANSWER_WITHIN_SECONDS, self._process.kill)
+        seconds = ANSWER_WITHIN_SECONDS + size / MIN_BYTES_PER_SECOND
+        too_late = Timer(seconds, self._process.kill)
         too_late.start()
         try:
             yield requests, answers

@@ -6,7 +6,7 @@ import pytest
 from fakes import Repository
 from lib import suggestions
 from lib.sources import Ignored, ignored_files
-from lib.suggestions import is_key, suggested, why_not
+from lib.suggestions import is_key, is_too_large_to_return, suggested, why_not
 
 
 @pytest.fixture
@@ -84,8 +84,19 @@ def test_what_can_not_be_shared_has_a_reason(
     app.write("large", "123456")
     (app.folder / "link").symlink_to("large")
     monkeypatch.setattr(suggestions, "MAX_FILES", 1)
-    monkeypatch.setattr(suggestions, "MAX_FILE_BYTES", 5)
+    monkeypatch.setattr(suggestions, "MAX_ONE_WAY_BYTES", 5)
     assert why_not(only(app, "many")) == "too many files"
     assert why_not(only(app, "large")) == "has a file that is too large"
     assert why_not(only(app, "link")) == "a link"
     assert names(app) == set()
+
+
+def test_a_folder_with_a_large_file_can_only_go_to_the_server(
+    app: Repository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    app.write("data/small", "12345")
+    app.write("more/large", "123456")
+    monkeypatch.setattr(suggestions, "MAX_FILE_BYTES", 5)
+    assert not is_too_large_to_return(only(app, "data"))
+    assert is_too_large_to_return(only(app, "more"))
+    assert why_not(only(app, "more")) is None

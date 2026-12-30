@@ -135,17 +135,24 @@ If you gave a Git address, the wizard also asks what this Mac has for the projec
 
 **A folder next to the code** can be shared too, for data that isn't inside a repository there, or that has a private history of its own. Run `./sleipnr files`, choose "folders next to the code", and drag it in. `/Users/me/research/lists` arrives as `~/work/lists`, whole and both ways, but without its hidden files. Its Git history stays on the Mac: what the agent changes appears there as a change that you can look at and commit. On both sides the folder should be in the same place next to the code, so that a setting such as `DATA_DIR=../lists` works on both. Leave out folders with programs that you start on this Mac, because the agent can change every file in it.
 
-| | Keys and hidden files | Other files |
-|---|---|---|
-| Direction | Only from the Mac to the server | Both ways |
-| You change it | The server has it within seconds, or when it wakes | The same |
-| The agent changes it | Your version replaces it | It comes back to the Mac |
-| Both changed it | Your version counts | Your version counts, and the other one is kept. A notification tells you |
+| | Keys and hidden files | Data that only goes to the server | Other files |
+|---|---|---|---|
+| Direction | Only from the Mac to the server | The same | Both ways |
+| You change it | The server has it within seconds, or when it wakes | The same, once no program here is writing it any more | Within seconds, or when it wakes |
+| The agent changes it | Your version replaces it | It stays there until your next version replaces it | It comes back to the Mac |
+| Both changed it | Your version counts | Your version counts | Your version counts, and the other one is kept. A notification tells you |
+
+**A database that a program on your Mac keeps up to date** should only go to the server. The wizard asks which of your data that is, and takes everything with a file over 50 MB for it by itself. Your Mac stays in charge, and the agent works with a copy:
+
+- **The server never gets a half-written one.** A new version leaves the Mac when nothing has changed in it for a minute and no program has it open for writing. If a program never closes it, 10 minutes without a change are enough. A folder waits as a whole.
+- **What the agent writes into it is gone with the next version.** To keep something, let the agent write it to another file.
+- **A program on the server that has it open** goes on with the old version until it opens the file again.
+- **Choose it from the project's folder.** A file that you drag in by itself doesn't wait for a program to finish.
 
 - **The agent can read everything you share.** Share only what the project needs. Better still, give the server a key of its own with fewer rights: save it as `.env.sleipnr` next to `.env`, and the server gets it as its `.env`. Add that name to `.gitignore`. If you delete it later, the full key isn't sent in its place until you run `./sleipnr files`. This works for a key that you share by its own name, not for one inside a shared folder.
 - **Old versions stay for 30 days** in `private/shared/dev1/`, when a file here is replaced or deleted by a change on the server.
 - **Deleting** a file inside a shared folder deletes it on the other side too. If a whole shared file or folder is gone on one side, it comes back from the other. Only a key is different: if you delete your `.env` here, the server keeps its own until you delete it there.
-- **Limits:** 50 MB per file, 5,000 files and 500 MB per project. Leave out what can be made again: programs that were installed for the Mac don't run on the server. To share only a part of a large folder, type the way to it, such as `data/prices`.
+- **Limits:** 5,000 files and 500 MB per project, and 50 MB per file. A file that only goes to the server can have 200 MB. Leave out what can be made again: programs that were installed for the Mac don't run on the server. To share only a part of a large folder, type the way to it, such as `data/prices`.
 - **Some things never come back to the Mac:** programs, hidden files, links, and kinds of files that the shared folder didn't have before. A notification says so. Move those with Git.
 - **A link pauses the sync.** If a shared file or folder becomes a link on one side, nothing behind it is changed or deleted until it is a file or folder again. A notification says so.
 - **What is suggested:** files up to 1 MB, and folders up to 1 MB that don't look like a tool's cache. A project can say it itself with a [`.worktreeinclude`](https://code.claude.com/docs/en/worktrees) file, which has the same rules as `.gitignore`.
@@ -251,7 +258,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | `disk_gib` | Size of the disk, at least 20. Never change it for an existing server |
 | `projects` | Project accounts on the server: `p1`, `p2` and so on |
 | `github` | The GitHub account of each project, and the author of its commits, as in `{"p1": {"login": "me", "name": "Me", "email": "me@example.com"}}`. `"p1": "none"` means that you were asked, and it has none |
-| `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"], "shared_files": ["notes"]}]}`. `place` is a folder or a Git address. With an address, `folder` is the copy on this Mac that has the shared files. `private_files` only go to the server, and `shared_files` go both ways. A folder with `"shared_files": ["."]` is no code: it is shared as a whole, next to the code. `"without_key": true` means that you were asked for a [key](#keys-for-github), and it has none |
+| `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"], "shared_files": ["notes"]}]}`. `place` is a folder or a Git address. With an address, `folder` is the copy on this Mac that has the shared files. `private_files` only go to the server, and `shared_files` go both ways. `copied_files` only go to the server too, but the agent may change its copy until your next version arrives. A folder with `"shared_files": ["."]` is no code: it is shared as a whole, next to the code. `"without_key": true` means that you were asked for a [key](#keys-for-github), and it has none |
 
 **`private/dev1.tailnet.json`**, the network around it, as in [this example](tailnet.example.json):
 

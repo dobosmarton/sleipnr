@@ -45,6 +45,9 @@ class Source(BaseModel):
     # Files and folders that Git ignores, and that the project gets anyway. What changes
     # on the server stays there, so this is for keys.
     private_files: list[str] = []
+    # The same, for data that programs on this Mac keep up to date. What an agent changes
+    # stays on the server until the next version from here replaces it.
+    copied_files: list[str] = []
     # The same, but changes on the server come back.
     shared_files: list[str] = []
     # You were asked, and the server gets no key to work with this repository on GitHub.
@@ -56,7 +59,7 @@ class Source(BaseModel):
             if self.shared.names != (EVERYTHING,) or is_address(self.place):
                 raise ValueError('"." is for a folder on this Mac, without other names')
             return self
-        for name in (*self.private_files, *self.shared_files):
+        for name in self.shared.names:
             if not is_plain(name):
                 raise ValueError(f"{name} is not a way to a file in the project")
         for name in self.shared_files:
@@ -79,7 +82,9 @@ class Source(BaseModel):
 
     @property
     def shared(self) -> Shared:
-        return Shared(tuple(self.private_files), tuple(self.shared_files))
+        copies = tuple(self.copied_files)
+        to_server = (*self.private_files, *copies)
+        return Shared(to_server, tuple(self.shared_files), copies)
 
 
 class Server(BaseModel):

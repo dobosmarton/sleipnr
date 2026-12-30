@@ -5,13 +5,13 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from lib.common import InfraError
+from lib.named_files import NOTHING
 from lib.screen import Screen
 from lib.server_config import Source
+from lib.shared_folder import MAX_FILE_BYTES
 from lib.sources import SourceError, find_folders, folder_name
 from lib.suggestions import files_of_whole, too_much
 from rich.filesize import decimal
-
-from steps.choose_files import NOTHING
 
 
 def choose_folders(
@@ -58,7 +58,7 @@ def _confirm(screen: Screen, project: str, folders: Sequence[Source]) -> None:
 
 def _describe(source: Source) -> str:
     files = files_of_whole(Path(source.place))
-    if problem := too_much(files):
+    if problem := too_much(files, MAX_FILE_BYTES):
         raise SourceError(f"{source.place} can't be shared: {problem}.")
     kinds = ", ".join(sorted({file.suffix or "no ending" for file in files}))
     size = decimal(sum(file.lstat().st_size for file in files))

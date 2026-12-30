@@ -89,8 +89,11 @@ For each repository on GitHub, a page opens with a limited key that is filled in
 
 Keeps the chosen files the same on the Mac and on the server, through an account per project that can do nothing else. The first time, the wizard restarts Tailscale on the server, tests that account, and asks whether this Mac may use it without the confirmation every 12 hours. "Nothing is shared" is a normal result, and `./sleipnr files` changes the choice. It also shares a whole folder next to the code, for data that isn't inside a repository there.
 
+The wizard asks which data should **only go to the server**. That is right for a database that a program on the Mac keeps up to date: the Mac sends each finished version, and what the agent changes in its copy is replaced by the next one. The pilot chooses it from the project's folder, because a file dragged in by itself doesn't wait for the program.
+
 - **"… does not refuse this: …":** the account can do more than it should, so the wizard didn't give it the access. Find out why. Never add the project to `tested_file_accounts` by hand.
 - **"Not all files … are the same yet":** an agent or the pilot is probably writing to them. If it stays, run `uv run infra/files.py once private/NAME.json p1`, which says what is different.
+- **"… follows when no program here is writing it any more":** normal. A program on the Mac is working on this data, and the server keeps the last version until a minute after it has finished.
 - **A file "isn't synced":** the reason is behind it. Most of the time it looks like a program, or is a kind of file that the folder on the Mac didn't have. If the pilot wants it, they copy it over with Git. "It is a link" pauses only what is behind the link: ask the agent to put the real file or folder back in its place.
 - **Nothing arrives in the background:** read `~/Library/Logs/sleipnr-files.log`. The program runs from this folder: after moving the repository, run `setup` again.
 
