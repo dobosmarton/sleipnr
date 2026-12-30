@@ -412,6 +412,8 @@ settings["disableClaudeAiConnectors"] = True
 allowed = settings.setdefault("permissions", {}).setdefault("allow", [])
 if "mcp__sleipnr__*" not in allowed:
     allowed.append("mcp__sleipnr__*")
+# Commits and pull requests carry only your name. A project can choose otherwise, and keeps that.
+settings.setdefault("attribution", {"commit": "", "pr": "", "sessionUrl": False})
 if settings != json.loads(before):
     path.write_text(json.dumps(settings, indent=2) + "\n")
 PYTHON

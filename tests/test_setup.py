@@ -1,6 +1,9 @@
 """Checks the parts of setup.sh whose mistakes the server would ignore without a word."""
 
+import json
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 from fakes import INFRA
@@ -83,6 +86,47 @@ def test_updates_fit_into_a_start_that_nobody_uses() -> None:
 def test_updates_are_looked_for_before_they_are_installed() -> None:
     service = written_to("/etc/systemd/system/apt-daily-upgrade.service.d/sleipnr.conf")
     assert {"Wants=apt-daily.service", "After=apt-daily.service"} <= set(service)
+
+
+class TestSettingsOfClaude:
+    """Runs the Python that setup.sh runs in the home of a project."""
+
+    @staticmethod
+    def settings_after_setup(home: Path, before: str | None = None) -> object:
+        (home / ".claude").mkdir(exist_ok=True)
+        file = home / ".claude/settings.json"
+        if before is not None:
+            file.write_text(before)
+        _, _, after = SETUP.partition("python3 - << 'PYTHON'\n")
+        program = after.partition("\nPYTHON\n")[0]
+        subprocess.run([sys.executable, "-c", program], cwd=home, check=True)
+        return json.loads(file.read_text())
+
+    def test_a_new_project_gets_all_of_them(self, tmp_path: Path) -> None:
+        assert self.settings_after_setup(tmp_path) == {
+            "disableClaudeAiConnectors": True,
+            "permissions": {"allow": ["mcp__sleipnr__*"]},
+            "attribution": {"commit": "", "pr": "", "sessionUrl": False},
+        }
+
+    def test_what_a_project_chose_stays(self, tmp_path: Path) -> None:
+        chosen = {
+            "model": "opus",
+            "permissions": {"allow": ["Bash(ls:*)"]},
+            "attribution": {"commit": "Made with help"},
+        }
+        assert self.settings_after_setup(tmp_path, json.dumps(chosen)) == {
+            "model": "opus",
+            "permissions": {"allow": ["Bash(ls:*)", "mcp__sleipnr__*"]},
+            "attribution": {"commit": "Made with help"},
+            "disableClaudeAiConnectors": True,
+        }
+
+    def test_a_second_setup_changes_nothing(self, tmp_path: Path) -> None:
+        first = self.settings_after_setup(tmp_path)
+        written = (tmp_path / ".claude/settings.json").stat().st_mtime_ns
+        assert self.settings_after_setup(tmp_path) == first
+        assert (tmp_path / ".claude/settings.json").stat().st_mtime_ns == written
 
 
 def test_the_gatekeeper_sees_only_what_is_listed() -> None:
