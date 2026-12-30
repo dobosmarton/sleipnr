@@ -12,9 +12,18 @@ running=$(tr '\0' '\n' < "/proc/$(systemctl show -p MainPID --value tailscaled.s
 if grep -qx TS_SSH_DISABLE_SFTP=true <<< "$running" && grep -qx TS_SSH_DISABLE_FORWARDING=true <<< "$running"; then
   echo "tailscale limited"
 fi
+# Who commits there, as a fingerprint. The project could have replaced the file with anything.
+author_of() {
+  local setting
+  for setting in user.name user.email; do
+    timeout 5 git config --file "$1" --default '' --get "$setting" 2> /dev/null || return 1
+  done | sha256sum | cut -d' ' -f1
+}
 for project in "$@"; do
   if [[ $project == */* ]]; then
-    [ ! -d "/home/${project%%/*}/work/${project#*/}" ] || echo "code $project"
+    folder=/home/${project%%/*}/work/${project#*/}
+    [ ! -d "$folder" ] || echo "code $project"
+    [ ! -f "$folder/.git/config" ] || echo "author $project $(author_of "$folder/.git/config" || true)"
     continue
   fi
   account=$(id -u "$project" 2> /dev/null) || continue

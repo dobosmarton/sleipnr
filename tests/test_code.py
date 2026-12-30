@@ -3,13 +3,20 @@
 from pathlib import Path
 
 import pytest
-from fakes import DEV1, FakeScreen, Repository
+from fakes import CLIENT, DEV1, FakeScreen, Repository
 from lib.config_files import ConfigFiles
-from lib.facts import Facts
-from lib.server_config import Server, Source
+from lib.facts import Facts, author_fingerprint
+from lib.server_config import GitHubAccount, Server, Source
 from lib.step import NotYetError
 from steps import code
-from steps.code import add_project, ask_for_code, bring_code, check_code
+from steps.code import (
+    EMPTY,
+    Code,
+    add_project,
+    ask_for_code,
+    bring_code,
+    check_code,
+)
 from steps.context import Context
 
 
@@ -32,21 +39,22 @@ def context(tmp_path: Path, screen: FakeScreen) -> Context:
 
 class TestQuestions:
     def test_pressing_enter_starts_empty(self, screen: FakeScreen) -> None:
-        assert ask_for_code(screen, "p1") == []
+        assert ask_for_code(screen, "p1") == EMPTY
         assert len(screen.questions) == 1
 
     def test_a_wrong_place_is_explained_and_asked_for_again(
         self, screen: FakeScreen, app: Repository
     ) -> None:
         screen.answers = ["/not/there", str(app.folder)]
-        assert ask_for_code(screen, "p1") == [Source(place=str(app.folder))]
+        code = ask_for_code(screen, "p1")
+        assert code == Code((Source(place=str(app.folder)),))
         assert any("no folder" in line for line in screen.shown)
 
     def test_the_same_folder_twice_is_refused(
         self, screen: FakeScreen, app: Repository
     ) -> None:
         screen.answers = [str(app.folder), str(app.folder)]
-        assert len(ask_for_code(screen, "p1")) == 1
+        assert len(ask_for_code(screen, "p1").sources) == 1
         assert "p1 already has app." in screen.shown
 
     def test_you_also_choose_which_ignored_files_it_shares(
@@ -54,7 +62,7 @@ class TestQuestions:
     ) -> None:
         app.write(".env", "12345")
         screen.answers = [str(app.folder), ".env"]
-        (source,) = ask_for_code(screen, "p1")
+        (source,) = ask_for_code(screen, "p1").sources
         assert source.private_files == [".env"]
 
 
@@ -105,3 +113,24 @@ class TestStep:
         bring_code(context)
         assert brought == [two]
         assert check_code(context) == "a in p1, b in p1"
+
+    def test_code_that_is_there_gets_the_author_of_the_config(
+        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        source = Source(place="https://example.com/a")
+        server = with_code(source).model_copy(update={"github": {"p1": CLIENT}})
+        context.files.save_server(server)
+        there = {"code p1/a", "author p1/a 0000"}
+
+        def set_author(
+            _server: Server, project: str, _source: Source, account: GitHubAccount
+        ) -> None:
+            there.remove("author p1/a 0000")
+            there.add(f"author {project}/a {author_fingerprint(account)}")
+
+        monkeypatch.setattr(Context, "facts", lambda _self: Facts(frozenset(there)))
+        monkeypatch.setattr(code, "set_author", set_author)
+        with pytest.raises(NotYetError, match=r"old name or email: a in p1\.$"):
+            check_code(context)
+        bring_code(context)
+        assert check_code(context) == "a in p1"

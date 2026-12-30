@@ -4,13 +4,13 @@ import os
 import subprocess
 import tarfile
 import tempfile
-from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 import pytest
-from fakes import INFRA, Repository
+from fakes import CLIENT, INFRA, Repository
 from lib.parcel import pack
-from lib.server_config import Source
+from lib.server_config import GitHubAccount, Source
 
 UNPACK = INFRA / "scripts/unpack.sh"
 
@@ -20,16 +20,19 @@ def app(tmp_path: Path) -> Repository:
     return Repository.create(tmp_path / "mac/app")
 
 
-type Send = Callable[[Source], Repository]
+class Send(Protocol):
+    def __call__(
+        self, source: Source, account: GitHubAccount | None = None
+    ) -> Repository: ...
 
 
 @pytest.fixture
 def send(tmp_path: Path) -> Send:
     """Everything but the network. The home of the project is a folder here."""
 
-    def through(source: Source) -> Repository:
+    def through(source: Source, account: GitHubAccount | None = None) -> Repository:
         with tempfile.TemporaryFile() as parcel:
-            label = pack(source, parcel)
+            label = pack(source, account, parcel)
             parcel.seek(0)
             subprocess.run(
                 ["bash", UNPACK, *label.arguments()],
@@ -117,6 +120,14 @@ def test_an_address_arrives_with_all_its_branches(
     assert arrived.git("config", "remote.origin.url") == "https://example.com/me/app"
 
 
+def test_commits_on_the_server_are_by_the_account_of_the_project(
+    app: Repository, send: Send
+) -> None:
+    arrived = send(Source(place=str(app.folder)), CLIENT)
+    author = arrived.git("config", "user.name"), arrived.git("config", "user.email")
+    assert author == (CLIENT.name, CLIENT.email)
+
+
 def test_a_folder_without_git_arrives_whole(send: Send, tmp_path: Path) -> None:
     notes = tmp_path / "notes"
     (notes / "a").mkdir(parents=True)
@@ -143,7 +154,7 @@ def test_a_delivery_that_broke_off_leaves_nothing(
 ) -> None:
     app.write("data/big", "x" * 100_000)
     with tempfile.TemporaryFile() as parcel:
-        label = pack(Source(place=str(app.folder)), parcel)
+        label = pack(Source(place=str(app.folder)), None, parcel)
         parcel.truncate(parcel.tell() // 2)
         parcel.seek(0)
         done = subprocess.run(
@@ -159,7 +170,7 @@ def test_a_delivery_that_broke_off_leaves_nothing(
 
 def test_nobody_learns_who_owned_the_files(app: Repository) -> None:
     with tempfile.TemporaryFile() as parcel:
-        pack(Source(place=str(app.folder)), parcel)
+        pack(Source(place=str(app.folder)), None, parcel)
         parcel.seek(0)
         with tarfile.open(fileobj=parcel) as opened:
             assert {(one.uid, one.uname) for one in opened} == {(0, "")}

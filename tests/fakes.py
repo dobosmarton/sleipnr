@@ -11,13 +11,29 @@ from pathlib import Path
 from lib.aws import AwsError
 from lib.common import read_config
 from lib.devices import Device, Tailnet
-from lib.server_config import Server
+from lib.server_config import GitHubAccount, Server
 from lib.tailnet_rules import Config
 
 INFRA = Path(__file__).parent.parent / "infra"
 EXAMPLE = INFRA / "server.example.json"
 DEV1 = read_config(Server, EXAMPLE)
 LINK = "https://login.tailscale.com/a/abc123"
+CLIENT = GitHubAccount(login="ann-client", name="Ann", email="ann@client.example")
+# It answers from the files that FakeGitHub writes. What an account may see depends on the
+# token it is asked with, as on GitHub.
+FAKE_GH = """#!/bin/bash
+cd "$(dirname "$0")"
+case "$*" in
+  "auth status --json hosts") cat status.json ;;
+  "auth token --hostname github.com --user "*)
+    [ -d "token-of-$6" ] || { echo "no oauth token found" >&2; exit 1; }
+    echo "token-of-$6" ;;
+  "api "*)
+    cat "$GH_TOKEN/${2//\\//_}.json" 2> /dev/null && exit
+    echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+"""
 
 
 @dataclass(slots=True)
@@ -113,6 +129,7 @@ class FakeScreen:
     says_yes: bool = True
     shown: list[str] = field(default_factory=list)
     questions: list[str] = field(default_factory=list)
+    options: list[list[str]] = field(default_factory=list)
 
     def heading(self, text: str) -> None:
         self.shown.append(text)
@@ -148,6 +165,7 @@ class FakeScreen:
 
     def choose(self, question: str, options: Sequence[str], default: str) -> str:
         self.questions.append(question)
+        self.options.append(list(options))
         answer = self.answers.pop(0) if self.answers else default
         assert answer in options
         return answer
@@ -195,3 +213,44 @@ class Repository:
     def commit(self) -> None:
         self.git("add", "--all")
         self.git("commit", "--quiet", "--message", "Change")
+
+
+@dataclass(frozen=True, slots=True)
+class FakeGitHub:
+    """A gh of its own, so that no test asks the one on this Mac. Put folder on the PATH."""
+
+    folder: Path
+
+    @classmethod
+    def create(cls, folder: Path) -> "FakeGitHub":
+        folder.mkdir()
+        (folder / "gh").write_text(FAKE_GH)
+        (folder / "gh").chmod(0o755)
+        fake = cls(folder)
+        fake._save_accounts([])
+        return fake
+
+    def sign_in(self, login: str, *, works: bool = True) -> None:
+        """The last one is the one that gh uses."""
+        known = json.loads((self.folder / "status.json").read_text())["hosts"]
+        others = [{**one, "active": False} for one in known.get("github.com", [])]
+        state = "success" if works else "error"
+        new = {"login": login, "active": True, "state": state}
+        self._save_accounts([*others, new])
+        (self.folder / f"token-of-{login}").mkdir()
+        self._answer(login, "user", {"id": 7, "login": login, "name": None})
+
+    def add(self, repository: str, **may_push: bool) -> None:
+        """Those who are not named can't see it. A "_" in a name stands for a "-"."""
+        for name, push in may_push.items():
+            answer = {"permissions": {"pull": True, "push": push}}
+            self._answer(name.replace("_", "-"), f"repos/{repository}", answer)
+
+    def _save_accounts(self, accounts: Sequence[object]) -> None:
+        hosts = {"github.com": accounts} if accounts else {}
+        (self.folder / "status.json").write_text(json.dumps({"hosts": hosts}))
+
+    def _answer(self, login: str, question: str, answer: object) -> None:
+        name = question.replace("/", "_")
+        path = self.folder / f"token-of-{login}" / f"{name}.json"
+        path.write_text(json.dumps(answer))

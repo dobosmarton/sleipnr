@@ -12,8 +12,9 @@ from pathlib import Path, PurePosixPath
 from typing import IO, Final
 
 from lib.common import InfraError
-from lib.git import git, is_address, listed, setting
-from lib.server_config import Source
+from lib.git import Author, author_in, git, is_address, listed, setting
+from lib.github import sign_in
+from lib.server_config import GitHubAccount, Source
 from lib.shared_folder import CLUTTER
 from lib.sources import (
     STAND_IN,
@@ -44,44 +45,57 @@ class Label:
         return [self.name, self.branch, self.origin, self.author, self.email]
 
 
-def pack(source: Source, into: IO[bytes]) -> Label:
+def pack(source: Source, account: GitHubAccount | None, into: IO[bytes]) -> Label:
+    """The account opens the address, and is who commits. Without one, that is you."""
     try:
         with (
             tempfile.TemporaryDirectory() as workspace,
             tarfile.open(fileobj=into, mode="w:gz", compresslevel=1) as parcel,
         ):
-            return _pack_source(source, Path(workspace), parcel)
+            return _pack_source(source, account, Path(workspace), parcel)
     except OSError as error:
         raise ParcelError(f"Could not pack {source.place}: {error}") from error
 
 
-def _pack_source(source: Source, workspace: Path, parcel: tarfile.TarFile) -> Label:
+def _pack_source(
+    source: Source,
+    account: GitHubAccount | None,
+    workspace: Path,
+    parcel: tarfile.TarFile,
+) -> Label:
     name = folder_name(source)
     if is_address(source.place):
         clone = workspace / name
-        git("clone", "--quiet", "--no-checkout", "--", source.place, clone)
-        return _pack_history(name, clone, workspace, parcel)
+        opened = sign_in(source.place, account)
+        only_history = ("--quiet", "--no-checkout")
+        git("clone", *only_history, "--", source.place, clone, sign_in=opened)
+        return _pack_history(name, clone, account, workspace, parcel)
     folder = Path(source.place)
     if is_repository(folder):
         _pack_files(folder, parcel)
-        return _pack_history(name, folder, workspace, parcel)
+        return _pack_history(name, folder, account, workspace, parcel)
     parcel.add(folder, FILES, filter=_clean)
     return Label(name)
 
 
 def _pack_history(
-    name: str, folder: Path, workspace: Path, parcel: tarfile.TarFile
+    name: str,
+    folder: Path,
+    account: GitHubAccount | None,
+    workspace: Path,
+    parcel: tarfile.TarFile,
 ) -> Label:
     bundle = workspace / HISTORY
     everything = ("HEAD", "--branches", "--tags", "--remotes=origin")
     git("bundle", "create", "--quiet", bundle, *everything, folder=folder)
     parcel.add(bundle, HISTORY, filter=_clean)
+    author = Author(account.name, account.email) if account else author_in(folder)
     return Label(
         name,
         branch=git("branch", "--show-current", folder=folder).strip(),
         origin=without_sign_in(setting("remote.origin.url", folder)),
-        author=setting("user.name", folder),
-        email=setting("user.email", folder),
+        author=author.name,
+        email=author.email,
     )
 
 

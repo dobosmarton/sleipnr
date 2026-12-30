@@ -9,6 +9,7 @@ from lib.git import GitError
 from lib.server_config import Source
 from lib.sources import (
     SourceError,
+    check_address,
     find_source,
     folder_name,
     ignored_files,
@@ -75,21 +76,18 @@ class TestAddress:
             ("git@example.com:me/app.git", "git@example.com:me/app.git"),
         ],
     )
-    def test_it_is_saved_without_a_sign_in(
-        self, monkeypatch: pytest.MonkeyPatch, typed: str, saved: str
-    ) -> None:
-        monkeypatch.setattr(sources, "git", lambda *_all: "a branch")
+    def test_it_is_saved_without_a_sign_in(self, typed: str, saved: str) -> None:
         assert find_source(typed) == Source(place=saved)
 
     def test_one_that_git_cannot_open_is_refused(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        def refuse(*_arguments: str) -> str:
+        def refuse(*_arguments: str, **_sign_in: object) -> str:
             raise GitError("not found")
 
         monkeypatch.setattr(sources, "git", refuse)
         with pytest.raises(SourceError, match=r"private[\s\S]*not found"):
-            find_source("https://example.com/me/app")
+            check_address("https://example.com/me/app", None)
 
 
 @pytest.mark.parametrize(
@@ -127,6 +125,6 @@ def test_the_names_that_git_keeps_are_read_without_a_copy(tmp_path: Path) -> Non
     app.write("web/new file", "")
     app.write(".env", "")
     app.commit()
-    tracked = tracked_at(str(app.folder))
+    tracked = tracked_at(str(app.folder), None)
     assert {"kept.txt", "web/new file"} <= tracked
     assert ".env" not in tracked

@@ -68,7 +68,8 @@ def _change(context: Context, row: int) -> None:
 
 
 def _choose_files(context: Context, project: str, old: Source) -> Source:
-    new = choose_shared_files(context.screen, old)
+    account = context.server().account_of(project)
+    new = choose_shared_files(context.screen, old, account)
     # You saw which keys are sent, so a full one is no accident now.
     store_of(context.files, project, new).allow_full_keys()
     return new

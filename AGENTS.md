@@ -9,6 +9,7 @@ Sleipnr is a general harness: it runs projects written in any language. It owns 
 - Nothing in this repository names a project's language or tool, or behaves differently because of one. What a project needs goes into the project's own repository.
 - The server gets only the packages that `tests/test_boundary.py` lists. Before you add one there, ask whether Sleipnr would need it with no project on the server.
 - A project's programs are started by its account's own services (`user@.service`), because these put them in the project's network and hide everyone else's programs. Start nothing for a project any other way: cron, `sudo -u p1` and plain SSH are outside. `server.py shell` goes in, and a test in `check.sh` looks from there with `inside`.
+- A project has at most one GitHub account. If it has one, everything about its code goes through `lib/github.py` with that account, and never with the one that `gh` happens to use. Never show a token.
 - Code comes in through `lib/delivery.py`, without the files that Git ignores. Setup never installs or runs what came in.
 - Only its owner decides which ignored files a project shares. `lib/project_sync.py` keeps them the same on both sides. Never read the shared files of a real project: test with made-up ones. Keys go only to the server, and the Mac treats everything that comes back as untrusted.
 - If a project can't do something from its own account, solve it for every project or not at all.
@@ -50,7 +51,7 @@ Python scripts follow strict typing: no `Any`, Pydantic for files and API answer
 uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh .agents/skills/*/scripts/*.sh && uv run pytest
 ```
 
-Tests never reach Tailscale, AWS or the Keychain.
+Tests never reach Tailscale, AWS, GitHub or the Keychain. `tests/conftest.py` shuts out the sign-ins on this Mac, so never go around it.
 
 ## Coding agents
 

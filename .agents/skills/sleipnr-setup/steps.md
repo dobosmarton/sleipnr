@@ -14,6 +14,8 @@ Name, number of projects, their code, size, region. The answers go into `private
 
 For each project, the pilot drags in a folder or pastes a Git address. After an address, the wizard also asks for what Git ignores: the pilot drags in their copy of the project, or only a file such as `.env` from any folder.
 
+**One GitHub account per project.** The wizard takes the account in `gh` that can change the code, and asks only if there are several. Then it asks which email address the commits carry, which everyone who can see the code can see. For a client's code, ask the pilot whether the client wants a certain address. If no account fits, the pilot runs `gh auth login` in the Terminal app and signs in with the right one. "Not asked yet: which GitHub account …" on an older server means that `setup` will ask.
+
 **Go through the ignored files together before they answer.** The marks are only a suggestion. Which of them does the project need on the server, and which hold keys or private data that the agent there could then read? For a key, suggest one with fewer rights: `.env.sleipnr` next to `.env` reaches the server as its `.env`. Never open these files yourself. What comes along otherwise is in [`infra/README.md`](../../../infra/README.md), under Bring your code.
 
 ## AWS sign-in
@@ -69,7 +71,7 @@ One page per project, where the pilot clicks **Connect**. Each project's device 
 
 ## Your code
 
-Nothing to do. The Mac packs each project and sends it to `~/work`. A folder that is already there is never changed. "Not on the server yet" on a server that worked before means that somebody renamed or deleted the folder there: ask the pilot before you have them run `setup`, which brings the old copy from the Mac again.
+Nothing to do. The Mac packs each project and sends it to `~/work`. A folder that is already there is never changed, except for the name and email of new commits. "Commits with an old name or email" means that the config has newer ones, and `setup` sets them. "Not on the server yet" on a server that worked before means that somebody renamed or deleted the folder there: ask the pilot before you have them run `setup`, which brings the old copy from the Mac again.
 
 ## Shared files
 

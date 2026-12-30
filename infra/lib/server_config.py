@@ -1,13 +1,33 @@
 """The config file of one client's server, shared by all commands."""
 
 from pathlib import Path
-from typing import Self
+from typing import Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from lib.common import ProjectName
 from lib.git import is_address
 from lib.shared_folder import EVERYTHING, Shared, is_hidden, is_plain
+
+# You were asked, and the project uses no account.
+NO_ACCOUNT: Final = "none"
+
+
+class GitHubAccount(BaseModel):
+    """Who a project is on GitHub. Its commits carry this name and email address."""
+
+    model_config = ConfigDict(frozen=True, strict=True, extra="forbid")
+
+    login: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
+    name: str = Field(min_length=1)
+    email: str = Field(pattern=r"^[^\s@]+@[^\s@]+$")
+
+
+type AccountChoice = GitHubAccount | Literal["none"]
+
+
+def as_account(choice: AccountChoice | None) -> GitHubAccount | None:
+    return choice if isinstance(choice, GitHubAccount) else None
 
 
 class Source(BaseModel):
@@ -75,6 +95,8 @@ class Server(BaseModel):
     projects: list[ProjectName] = Field(min_length=1)
     # What setup brings to ~/work of a project, as long as it isn't there.
     sources: dict[ProjectName, list[Source]] = {}
+    # One for each project, because clients can know you under different accounts.
+    github: dict[ProjectName, AccountChoice] = {}
     # Your full sign-in. Only for what creates a role: the access and the wake stack.
     admin_profile: str = Field(min_length=1)
 
@@ -91,6 +113,9 @@ class Server(BaseModel):
             for source in self.sources.get(project, [])
             if not source.is_whole
         ]
+
+    def account_of(self, project: str) -> GitHubAccount | None:
+        return as_account(self.github.get(project))
 
     def sharing(self, project: str) -> list[Source]:
         """What a project keeps in sync: files of its code, and whole folders."""

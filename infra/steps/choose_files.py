@@ -10,7 +10,7 @@ from lib.common import InfraError
 from lib.git import is_address
 from lib.progress import working
 from lib.screen import Screen
-from lib.server_config import Source
+from lib.server_config import GitHubAccount, Source
 from lib.sources import (
     STAND_IN,
     Ignored,
@@ -32,16 +32,20 @@ ALL: Final = "all"
 THE_MARKED_ONES: Final = "marked"
 
 
-def choose_shared_files(screen: Screen, source: Source) -> Source:
+def choose_shared_files(
+    screen: Screen, source: Source, account: GitHubAccount | None
+) -> Source:
     if is_address(source.place):
-        return _choose_for_address(screen, source)
+        return _choose_for_address(screen, source, account)
     return _choose_from_list(screen, source, Path(source.place))
 
 
 # --- For a Git address ---
 
 
-def _choose_for_address(screen: Screen, source: Source) -> Source:
+def _choose_for_address(
+    screen: Screen, source: Source, account: GitHubAccount | None
+) -> Source:
     """It has no ignored files. This Mac can have them, in a copy or by themselves."""
     name = folder_name(source)
     screen.say(
@@ -55,7 +59,7 @@ def _choose_for_address(screen: Screen, source: Source) -> Source:
     while (answer := screen.ask(question, ".+", default)) != NOTHING:
         try:
             if files := find_files(source.place, answer):
-                return _with_only(screen, source, files)
+                return _with_only(screen, source, files, account)
             folder = _find_folder(screen, source, answer)
         except InfraError as problem:
             screen.say(str(problem))
@@ -95,7 +99,12 @@ def _find_folder(screen: Screen, source: Source, answer: str) -> Path:
     return folder
 
 
-def _with_only(screen: Screen, source: Source, files: list[Ignored]) -> Source:
+def _with_only(
+    screen: Screen,
+    source: Source,
+    files: list[Ignored],
+    account: GitHubAccount | None,
+) -> Source:
     """These files need not be ignored, so an agent's changes to them never come back.
 
     One of them could be a program that you start here.
@@ -103,7 +112,7 @@ def _with_only(screen: Screen, source: Source, files: list[Ignored]) -> Source:
     _check_possible(files)
     _check_not_limited(files)
     folder = _only_folder(files)
-    _check_untracked(source, files)
+    _check_untracked(source, files, account)
     _explain_only(screen, source, files)
     _warn_of_other_project(screen, source, folder)
     if not screen.confirm(f"Share this with {folder_name(source)}?"):
@@ -150,10 +159,12 @@ def _warn_of_other_project(screen: Screen, source: Source, folder: Path) -> None
         screen.say(f"Careful: {folder} belongs to another project, {origin}.")
 
 
-def _check_untracked(source: Source, files: list[Ignored]) -> None:
+def _check_untracked(
+    source: Source, files: list[Ignored], account: GitHubAccount | None
+) -> None:
     """The server can hide a new file from Git, but not one that Git already keeps."""
     with working("Looking at what Git keeps there"):
-        tracked = tracked_at(source.place)
+        tracked = tracked_at(source.place, account)
     for one in files:
         if one.name in tracked:
             raise SourceError(

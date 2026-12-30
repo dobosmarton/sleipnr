@@ -95,9 +95,11 @@ The wizard asks where the code of each project is. Drag its folder from the Find
 | A folder without Git | Everything in it |
 | A Git address | All branches and tags |
 
+- **Each project has its own GitHub account,** because you can have one for each client. The wizard looks which of the accounts in GitHub's own command, `gh`, can change the code, and asks you only if there is more than one. It doesn't matter which one `gh` uses at that moment. All private code of a project has to open with the same account, so code of another client goes into another project. Add an account with `gh auth login`.
+- **Commits on the server** carry the name of that account and an email address. The wizard suggests GitHub's own address for the account, which hides yours, or what the folder on your Mac uses if that is special.
 - **The server needs no key.** Your Mac opens the repository with your own sign-in and sends it over the private network. Fetching from a private repository on the server, and pushing to any, needs a key there, and the wizard doesn't set one up yet.
-- **Some things stay here:** stashes, hooks and the settings of the repository, except your name and email for commits. Submodules arrive as empty folders, and a repository inside another one as plain files.
-- **It happens once.** A folder that is already on the server is never changed. From then on, the two copies are separate, so move work between them with Git.
+- **Some things stay here:** stashes, hooks and the settings of the repository, except the name and email for commits. Submodules arrive as empty folders, and a repository inside another one as plain files.
+- **It happens once.** A folder that is already on the server is never changed, except for the name and email of new commits. From then on, the two copies are separate, so move work between them with Git.
 - **Installing the project's tools** is up to you or the agent, in the project's own account.
 
 ## Share keys and data
@@ -158,6 +160,7 @@ Opening Rex just to read an old conversation also wakes the server.
 
 - **Add a project, or more code:** run `./sleipnr add`. New projects are called `p2`, `p3` and so on, because device names can end up in public certificate logs.
 - **A repository has a new name or address:** change `place` in `private/dev1.json`, then run `./sleipnr setup`. The code arrives in a new folder with the new name. The old folder stays on the server, so look for unsaved work there before you delete it.
+- **Another GitHub account or email address for a project:** change it under `github` in `private/dev1.json`, or take the project out there to be asked again. Then run `./sleipnr setup`. Commits that are already made keep their author.
 - **A project's own tools,** such as languages and package managers, are not part of the setup. Each project installs what it needs in its own home, without admin rights. Ubuntu packages and Docker need those rights, so they don't work yet.
 - **Upgrade Rex and Claude Code:** run `uv run infra/server.py setup private/dev1.json`. It always installs the newest release of both. Claude Code comes from the `latest` channel, because `stable` is about a week behind and can lack the newest models. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
 - **Change how projects are kept apart:** change [`network.sh`](scripts/network.sh) or [`setup.sh`](scripts/setup.sh) and run `server.py setup`. A running project gets most of it only after the next pause and start, so `check` can fail until then.
@@ -226,6 +229,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | `instance_type` | A `t4g` type. The roles allow `t4g.small` to `t4g.xlarge` |
 | `disk_gib` | Size of the disk, at least 20. Never change it for an existing server |
 | `projects` | Project accounts on the server: `p1`, `p2` and so on |
+| `github` | The GitHub account of each project, and the author of its commits, as in `{"p1": {"login": "me", "name": "Me", "email": "me@example.com"}}`. `"p1": "none"` means that you were asked, and it has none |
 | `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"], "shared_files": ["notes"]}]}`. `place` is a folder or a Git address. With an address, `folder` is the copy on this Mac that has the shared files. `private_files` only go to the server, and `shared_files` go both ways. A folder with `"shared_files": ["."]` is no code: it is shared as a whole, next to the code |
 
 **`private/dev1.tailnet.json`**, the network around it, as in [this example](tailnet.example.json):
@@ -297,7 +301,10 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | `The tailnet has a dev1 that is offline` | An old server with this name is still listed. If you removed that server, delete its device on the [Machines page](https://login.tailscale.com/admin/machines) |
 | `A device called … asks to join, but … was expected` | Nothing was approved. Look at the device on the Machines page. If you don't know it, remove it |
 | `dev1-p1 is not on the tailnet. Run connect.` | Run `./sleipnr setup`. This happens if the server paused before the sign-in was finished |
-| `Git on this Mac can't open …` | Check the address. If the repository is private, sign in to it first, for example with `gh auth login`. Or clone it yourself and enter the folder |
+| `Git on this Mac can't open …` | Check the address. If the repository is private, sign in to it first, on GitHub with `gh auth login`. Or clone it yourself and enter the folder |
+| `Not asked yet: which GitHub account …` | The server is from before the wizard asked this. Run `./sleipnr setup` |
+| `This Mac isn't signed in to GitHub as …` | Run `gh auth login` and sign in with that account. Your other accounts stay signed in |
+| `… uses the GitHub account …, which can't open …` | This code belongs to another account. Run `./sleipnr add` again and choose a new project for it |
 | A shared file doesn't arrive | Run `uv run infra/files.py once private/dev1.json p1` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-files.log`. After moving this folder or the project's, run `./sleipnr files` again |
 | `… stays on the server, because …` | The Mac doesn't take programs or new kinds of files. If you want it, move it with Git |
 | `… file account does not refuse this: …` | The account can do more than it should, so it didn't get access without your confirmation. Run `./sleipnr setup` again. If it stays, don't work around it |

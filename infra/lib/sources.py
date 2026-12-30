@@ -10,8 +10,18 @@ from tempfile import TemporaryDirectory
 from typing import Final
 
 from lib.common import InfraError
-from lib.git import GitError, git, is_address, listed, setting
-from lib.server_config import Source
+from lib.git import (
+    Author,
+    GitError,
+    author_in,
+    git,
+    is_address,
+    listed,
+    setting,
+    usual_author,
+)
+from lib.github import sign_in
+from lib.server_config import GitHubAccount, Source
 from lib.shared_folder import CLUTTER, EVERYTHING, is_part_of, is_plain
 
 SIGN_IN: Final = re.compile(r"^(https://)[^/@]*@")
@@ -54,11 +64,12 @@ def folder_name(source: Source) -> str:
 
 
 def find_source(answer: str) -> Source:
-    """Take what you typed, pasted or dragged into the window. It must be there."""
+    """Take what you typed, pasted or dragged into the window.
+
+    A folder must be there. check_address does the same for an address.
+    """
     if is_address(answer):
-        address = without_sign_in(answer)
-        check_address(address)
-        return Source(place=address)
+        return Source(place=without_sign_in(answer))
     folder = _as_path(answer)
     if not folder.is_dir():
         raise SourceError(f"There is no folder {folder}, and it isn't a Git address.")
@@ -80,13 +91,16 @@ def _parts(answer: str) -> list[str]:
         return [answer]
 
 
-def check_address(address: str) -> None:
+def check_address(address: str, account: GitHubAccount | None) -> None:
     try:
-        branches = git("ls-remote", "--heads", "--", address)
+        branches = git(
+            "ls-remote", "--heads", "--", address, sign_in=sign_in(address, account)
+        )
     except GitError as error:
         raise SourceError(
             f"Git on this Mac can't open {address}. If it is private, sign in to it "
-            f"first, or clone it yourself and enter the folder.\n{error}"
+            "first, on GitHub with gh auth login. Or clone it yourself and enter the "
+            f"folder.\n{error}"
         ) from error
     if not branches:
         raise SourceError(f"{address} has no commits yet.")
@@ -204,15 +218,32 @@ def origin_of(folder: Path) -> str:
     return without_sign_in(setting("remote.origin.url", folder))
 
 
+def address_of(source: Source) -> str:
+    """Where the code is kept for everyone who works on it. Empty if none is known."""
+    if is_address(source.place):
+        return source.place
+    return origin_of(Path(source.place))
+
+
+def own_author(source: Source) -> Author | None:
+    """Who commits in a folder on this Mac, if it isn't set up like all others."""
+    if is_address(source.place) or _top_of(Path(source.place)) is None:
+        return None
+    author = author_in(Path(source.place))
+    is_complete = bool(author.name and author.email)
+    return author if is_complete and author != usual_author() else None
+
+
 def is_same_repository(origin: str, address: str) -> bool:
     return is_address(origin) and _repository_at(origin) == _repository_at(address)
 
 
-def tracked_at(address: str) -> frozenset[str]:
+def tracked_at(address: str, account: GitHubAccount | None) -> frozenset[str]:
     """The names of the files that Git keeps there, without fetching their contents."""
     only_names = ("--depth=1", "--filter=blob:none", "--no-checkout")
     with TemporaryDirectory() as place:
-        git("clone", "--quiet", *only_names, "--", address, place)
+        opened = sign_in(address, account)
+        git("clone", "--quiet", *only_names, "--", address, place, sign_in=opened)
         names = git("ls-tree", "-r", "-z", "--name-only", "HEAD", folder=Path(place))
     return frozenset(names.split("\0"))
 

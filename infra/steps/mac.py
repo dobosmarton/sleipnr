@@ -12,6 +12,7 @@ from lib.screen import insist
 from lib.server_config import Server
 from lib.step import NotYetError, Step
 
+from steps.choose_account import choose_account, projects_without_choice
 from steps.code import ask_for_code
 from steps.context import Context, run_in_terminal
 
@@ -66,14 +67,35 @@ def check_answers(context: Context) -> str:
     if not context.files.server_path.exists():
         raise NotYetError("A few questions. Press Enter to take the suggestion.")
     server = context.server()
+    if unasked := projects_without_choice(server):
+        names = " and ".join(unasked)
+        raise NotYetError(f"Not asked yet: which GitHub account {names} uses.")
     return f"{', '.join(server.projects)} on {server.name}, {server.instance_type}"
+
+
+def ask_what_is_missing(context: Context) -> None:
+    if context.files.server_path.exists():
+        ask_for_accounts(context)
+    else:
+        ask_questions(context)
+
+
+def ask_for_accounts(context: Context) -> None:
+    """For a server that was set up before the wizard asked this."""
+    server = context.server()
+    new = {
+        project: choose_account(context.screen, project, server.sources[project])
+        for project in projects_without_choice(server)
+    }
+    changed = {"github": {**server.github, **new}}
+    context.files.save_server(server.model_copy(update=changed))
 
 
 def ask_questions(context: Context) -> None:
     screen = context.screen
     count = screen.ask("How many projects?", f"[1-{MOST_PROJECTS}]", "1")
     projects = [f"p{number}" for number in range(1, int(count) + 1)]
-    sources = {project: ask_for_code(screen, project) for project in projects}
+    code = {project: ask_for_code(screen, project) for project in projects}
     screen.say("small has 4 GB of memory, medium 8 GB and large 16 GB.")
     size = screen.choose("How big?", list(SIZES), "medium")
     region = screen.ask("Which AWS region?", r"[a-z]{2}-[a-z]+-[0-9]", "eu-north-1")
@@ -88,7 +110,12 @@ def ask_questions(context: Context) -> None:
         instance_type=SIZES[size],
         disk_gib=DISK_GIB,
         projects=projects,
-        sources=sources,
+        sources={project: list(one.sources) for project, one in code.items()},
+        github={
+            project: one.account
+            for project, one in code.items()
+            if one.account is not None
+        },
     )
     context.files.save_server(server)
 
@@ -105,6 +132,6 @@ def steps(context: Context) -> list[Step]:
             "Your answers",
             "They go into a file in private/, which never leaves this Mac.",
             partial(check_answers, context),
-            partial(ask_questions, context),
+            partial(ask_what_is_missing, context),
         ),
     ]

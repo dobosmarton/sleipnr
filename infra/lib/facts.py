@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from lib.common import InfraError
 from lib.devices import online_server, read_tailnet
 from lib.remote import run_on_server
-from lib.server_config import Server
+from lib.server_config import GitHubAccount, Server
 from lib.servers import read_script
 from lib.sources import folder_name
 
@@ -29,6 +29,14 @@ class Facts:
     def has_code(self, project: str, folder: str) -> bool:
         return f"code {project}/{folder}" in self.lines
 
+    def has_other_author(
+        self, project: str, folder: str, account: GitHubAccount
+    ) -> bool:
+        """Never true for a folder without Git, which has nobody who commits."""
+        start = f"author {project}/{folder}"
+        found = {line for line in self.lines if f"{line} ".startswith(f"{start} ")}
+        return bool(found) and found != {f"{start} {author_fingerprint(account)}"}
+
     @property
     def ssh_is_limited(self) -> bool:
         """Tailscale runs with the setting that forbids copying files and tunnels."""
@@ -43,6 +51,11 @@ class Facts:
 
     def phone_was_here(self, project: str) -> bool:
         return f"phone {project}" in self.lines
+
+
+def author_fingerprint(account: GitHubAccount) -> str:
+    """look.sh makes the same one from the settings of a repository."""
+    return hashlib.sha256(f"{account.name}\n{account.email}\n".encode()).hexdigest()
 
 
 def open_no_page(_link: str) -> None:
