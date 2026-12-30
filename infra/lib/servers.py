@@ -50,6 +50,14 @@ from lib.sign_in import open_sign_in_page
 SETUP_PORT: Final = 22
 REX_PORT: Final = 443
 SHELL: Final = ("bash", "-l")
+# Of lib/, only these also run on the server.
+LIB_FOR_SERVER: Final = (
+    "frames",
+    "git_sign_in",
+    "json_shapes",
+    "shared_folder",
+    "shared_list",
+)
 # Started by the account's own services, so it is in the project's network and sees what
 # the project's programs see.
 PROJECT_SHELL: Final = (
@@ -222,21 +230,26 @@ def read_script(name: str) -> str:
     return (FOR_SERVER / name).read_text()
 
 
+def programs() -> dict[str, str]:
+    """The Python for the server, under the names that it gets in its folder there."""
+    shared = (INFRA / "lib" / f"{name}.py" for name in LIB_FOR_SERVER)
+    files = [*shared, *sorted((INFRA / "gatekeeper").glob("*.py"))]
+    found = {str(file.relative_to(INFRA)): file.read_text() for file in files}
+    return {"exchange.py": read_script("exchange.py"), **found}
+
+
 def setup_script(server: Server) -> tuple[str, str]:
     """The script for the server, and an ID that changes with everything it does."""
     parts = {
         "IDLE_CHECK": read_script("idle.sh"),
         "CLAUDE_LOGIN": read_script("claude_login.sh"),
         "NETWORK": read_script("network.sh"),
-        "EXCHANGE": read_script("exchange.py"),
         "FILE_DOOR": read_script("file_door.py"),
-        "SHARED_FOLDER": (INFRA / "lib/shared_folder.py").read_text(),
-        "JSON_SHAPES": (INFRA / "lib/json_shapes.py").read_text(),
-        "SHARED_LIST": (INFRA / "lib/shared_list.py").read_text(),
-        "FRAMES": (INFRA / "lib/frames.py").read_text(),
     }
     values = "".join(f"{name}={shlex.quote(text)}\n" for name, text in parts.items())
-    script = values + read_script("setup.sh")
+    for name, text in programs().items():
+        values += f"PROGRAMS[{name}]={shlex.quote(text)}\n"
+    script = f"declare -A PROGRAMS\n{values}{read_script('setup.sh')}"
     described = "\0".join([script, server.name, *server.projects])
     setup_id = hashlib.sha256(described.encode()).hexdigest()[:16]
     return f"SETUP_ID={setup_id}\n{script}", setup_id

@@ -7,6 +7,8 @@ set -euo pipefail
 umask 022
 export DEBIAN_FRONTEND=noninteractive
 
+library=/usr/local/lib/sleipnr
+
 # Trusts a package source only if its key is the one named here.
 add_source() {
   local name=$1 fingerprint=$2 key_url=$3 source=$4 found
@@ -63,7 +65,16 @@ turn_off_amazon_agent() {
   fi
 }
 
-# The texts of the other files are in variables: see setup_script in lib/servers.py.
+# All Python that runs here. The texts of other files are in variables too: see setup_script in
+# lib/servers.py.
+install_programs() {
+  local name
+  for name in "${!PROGRAMS[@]}"; do
+    mkdir -p "$(dirname "$library/$name")"
+    printf '%s' "${PROGRAMS[$name]}" > "$library/$name"
+  done
+}
+
 install_idle_check() {
   mkdir -p /etc/sleipnr
   cat > /etc/sleipnr/idle.conf << 'CONF'
@@ -167,13 +178,7 @@ CONF
 
 # What lets the Mac exchange the files that a project shares, and nothing else. See file_door.py.
 install_file_exchange() {
-  local folder=/usr/local/lib/sleipnr
-  mkdir -p "$folder/lib" "$folder/empty" /etc/sleipnr/files
-  printf '%s' "$EXCHANGE" > "$folder/exchange.py"
-  printf '%s' "$SHARED_FOLDER" > "$folder/lib/shared_folder.py"
-  printf '%s' "$JSON_SHAPES" > "$folder/lib/json_shapes.py"
-  printf '%s' "$SHARED_LIST" > "$folder/lib/shared_list.py"
-  printf '%s' "$FRAMES" > "$folder/lib/frames.py"
+  mkdir -p "$library/empty" /etc/sleipnr/files
   printf '%s' "$FILE_DOOR" > "$work/file-door"
   install -m 0755 "$work/file-door" /usr/local/bin/sleipnr-file-door
   cat > /etc/systemd/user/sleipnr-files.socket << 'UNIT'
@@ -191,7 +196,7 @@ UNIT
 Description=Exchanges shared files with the Mac
 CollectMode=inactive-or-failed
 [Service]
-ExecStart=/usr/bin/python3 -Es $folder/exchange.py
+ExecStart=/usr/bin/python3 -Es $library/exchange.py
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
@@ -204,9 +209,105 @@ UNIT
 add_file_account() {
   local project=$1 account=$1-files
   id "$account" > /dev/null 2>&1 || useradd --system --user-group --no-create-home \
-    --home-dir /usr/local/lib/sleipnr/empty --shell /usr/local/bin/sleipnr-file-door "$account"
+    --home-dir "$library/empty" --shell /usr/local/bin/sleipnr-file-door "$account"
   echo "d /run/sleipnr-files/$project 0750 $project $account" > "/etc/tmpfiles.d/sleipnr-files-$project.conf"
   systemd-tmpfiles --create "/etc/tmpfiles.d/sleipnr-files-$project.conf"
+}
+
+# What a project uses to talk to its gatekeeper. It has no rights and knows no key.
+install_ways_to_gatekeeper() {
+  add_command git-remote-sleipnr gatekeeper.door
+  add_command sleipnr-tools gatekeeper.mcp
+  # github.sh writes this file for projects that use GitHub. Git doesn't mind if it isn't there.
+  # shellcheck disable=SC2088  # Git itself knows whose home that is
+  git config --system include.path '~/.config/sleipnr/git'
+}
+
+# -P: the folder where somebody runs it can't bring Python code of its own.
+add_command() {
+  local name=$1 module=$2
+  printf '#!/bin/sh\nexec env PYTHONPATH=%s /usr/bin/python3 -sP -m %s "$@"\n' \
+    "$library" "$module" > "$work/$name"
+  install -m 0755 "$work/$name" "/usr/local/bin/$name"
+}
+
+# The gatekeeper stands between a project and GitHub. It has an account of its own, so that the
+# project can't read its key.
+add_gatekeeper() {
+  local project=$1 account=$1-github
+  local settings=/etc/sleipnr/github/$project state=/var/lib/sleipnr/github/$project
+  id "$account" > /dev/null 2>&1 || useradd --system --user-group --no-create-home \
+    --home-dir /nonexistent --shell /usr/sbin/nologin "$account"
+  install -d -m 0750 -g "$account" "$settings"
+  install -d -m 0700 -o "$account" -g "$account" "$state"
+  cat > "$settings/settings.json" << JSON
+{
+  "github": "https://github.com",
+  "api": "https://api.github.com",
+  "state": "$state",
+  "keys": "$settings/keys",
+  "work": "/home/$project/work",
+  "shared_list": "/etc/sleipnr/files/$project.json",
+  "repositories": "$settings/repositories.json"
+}
+JSON
+  start_gatekeeper "$project" "$account" "$settings" "$state"
+}
+
+# Each connection gets a program of its own, which ends with it.
+start_gatekeeper() {
+  local project=$1 account=$2 settings=$3 state=$4 unit=sleipnr-github-$1
+  cat > "/etc/systemd/system/$unit.socket" << UNIT
+[Unit]
+Description=Where $project reaches its gatekeeper
+[Socket]
+ListenStream=/run/sleipnr-github/$project/gate
+SocketGroup=$project
+SocketMode=0660
+Accept=yes
+MaxConnections=16
+[Install]
+WantedBy=sockets.target
+UNIT
+  cat > "/etc/systemd/system/$unit@.service" << UNIT
+[Unit]
+Description=Gatekeeper between $project and GitHub
+CollectMode=inactive-or-failed
+[Service]
+User=$account
+UMask=0077
+Environment=PYTHONPATH=$library
+ExecStart=/usr/bin/python3 -sP -m gatekeeper.gate $settings/settings.json
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=30min
+# It reads what the project sends, so it sees and reaches only what it needs. This list is all that
+# there is for it. The disk itself must never be in it, because of the right below.
+TemporaryFileSystem=/:ro
+BindReadOnlyPaths=/usr /bin /lib /dev/null /dev/urandom
+BindReadOnlyPaths=/etc/passwd /etc/group /etc/ssl/openssl.cnf /etc/ssl/certs
+BindReadOnlyPaths=/etc/nsswitch.conf /etc/resolv.conf /etc/sleipnr/resolve:/run/systemd/resolve
+BindReadOnlyPaths=$settings -/etc/sleipnr/files/$project.json -/home/$project/work
+BindPaths=$state
+DevicePolicy=closed
+# The project's files are private, and it has to compare them with what the project publishes. This
+# right only reads. Together with open_by_handle_at it would also find files that aren't listed.
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+SystemCallFilter=@system-service
+SystemCallFilter=~open_by_handle_at
+SystemCallErrorNumber=EPERM
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# The internet, but not this server, the tailnet or what AWS tells about the server.
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=169.254.169.253
+UNIT
+  systemctl daemon-reload
+  systemctl enable -q "$unit.socket"
+  systemctl restart "$unit.socket"
 }
 
 # Everything a project runs is started by its account's services, so it is enough to put those in
@@ -267,9 +368,15 @@ import json
 from pathlib import Path
 
 path = Path(".claude/settings.json")
-settings = json.loads(path.read_text()) if path.exists() else {}
-if settings.get("disableClaudeAiConnectors") is not True:
-    path.write_text(json.dumps({**settings, "disableClaudeAiConnectors": True}, indent=2) + "\n")
+before = path.read_text() if path.exists() else "{}"
+settings = json.loads(before)
+settings["disableClaudeAiConnectors"] = True
+# Sleipnr's own tools need no yes. The one that does asks for it every time, whatever is allowed.
+allowed = settings.setdefault("permissions", {}).setdefault("allow", [])
+if "mcp__sleipnr__*" not in allowed:
+    allowed.append("mcp__sleipnr__*")
+if settings != json.loads(before):
+    path.write_text(json.dumps(settings, indent=2) + "\n")
 PYTHON
   # Lets Rex show what Claude is doing, and bring a conversation back after the server paused.
   REX_AUTOSTART=0 rex skill setup --agent claude
@@ -289,6 +396,7 @@ add_project() {
   runuser -u "$project" -- env HOME="/home/$project" \
     bash -euo pipefail -c "$(declare -f prepare_home); prepare_home"
   add_file_account "$project"
+  add_gatekeeper "$project"
   use_own_network "$project"
   start_services "$project"
   echo "Project account $project is ready."
@@ -305,11 +413,13 @@ main() {
   install_software
   turn_off_ssh
   turn_off_amazon_agent
+  install_programs
   install_idle_check
   install_claude_login
   hide_programs
   install_networks
   install_file_exchange
+  install_ways_to_gatekeeper
   configure_rex "$server"
   for project in "$@"; do add_project "$project"; done
   # Written last: the wizard takes it as proof that all of the above is done.

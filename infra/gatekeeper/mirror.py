@@ -25,6 +25,8 @@ ALONE: Final = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_TERMINAL_PROMPT": "0",
 }
+# Git likes to clean up in the background, but everything here ends with the connection.
+CLEAN_UP_NOW: Final = ("-c", "maintenance.autoDetach=false")
 # While Git checks a push, no branch of this copy may change. A program that Git starts for a
 # repository on the same computer would take that for its own rule.
 ONLY_ABOUT_THIS_COPY: Final = "GIT_QUARANTINE_PATH"
@@ -53,6 +55,21 @@ class Mirror:
             if not (self.folder / "HEAD").exists():
                 self._git("init", "--quiet", "--bare", ".")
             self._git("fetch", "--quiet", "--prune", self._address, *BRANCHES_AND_TAGS)
+            self._follow_main_branch()
+
+    def _follow_main_branch(self) -> None:
+        """A new copy of the project starts there.
+
+        To save a question on every connection, it only asks if the branch that was the main
+        one so far doesn't exist.
+        """
+        if self._git("for-each-ref", self._git("symbolic-ref", "HEAD").strip()):
+            return
+        # Such as "ref: refs/heads/main", a tab and "HEAD". Nothing if GitHub has no commit.
+        said = self._git("ls-remote", "--symref", self._address, "HEAD")
+        if said.startswith("ref: "):
+            branch, _, _ = said.removeprefix("ref: ").partition("\t")
+            self._git("symbolic-ref", "HEAD", branch)
 
     def agrees_about(self, change: Change) -> bool:
         """Whether the branch is where the pushing side says it is.
@@ -106,7 +123,7 @@ class Mirror:
         environment = {**os.environ, **ALONE, **self._sign_in}
         environment.pop(ONLY_ABOUT_THIS_COPY, None)
         done = subprocess.run(
-            ["git", *arguments],
+            ["git", *CLEAN_UP_NOW, *arguments],
             cwd=self.folder,
             env=environment,
             input=stdin,

@@ -265,7 +265,8 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/share.sh`](scripts/share.sh) | Runs on the server: saves which files a project shares |
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
 | [`scripts/check.sh`](scripts/check.sh) | Runs on the server: the tests |
-| [`gatekeeper/`](gatekeeper) | Not installed yet: will let agents push to GitHub and open pull requests without having the key. [`rules.py`](gatekeeper/rules.py) says what they may do |
+| [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves their keys. The wizard doesn't run it yet |
+| [`gatekeeper/`](gatekeeper) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.py`](gatekeeper/rules.py) says what they may do |
 
 ## How it protects you
 
@@ -280,6 +281,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 - **Your code comes without your keys.** A sign-in that is part of a Git address or of a repository's settings never leaves the Mac. Ignored files leave it only if you share them.
 - **Shared files stay between your Mac and the server.** No other company stores them. Each project has an account that can only exchange the files on its list, and only the admin's account can change that list. This Mac uses it without your confirmation, so the wizard first tests that it refuses commands, terminals, tunnels and copying other files. `check` tests it again.
 - **An agent can't use shared files to reach your Mac.** The Mac doesn't trust what comes back: it takes no programs, hidden files, links or new kinds of files, and nothing that arrives can be started. Still, treat a returned file like anything an agent wrote.
+- **A gatekeeper holds the keys for GitHub.** Each project has its own, in an account that the project can't enter. An agent can push only to branches that start with `agent/`, and can't merge. Before something new from it goes to a public repository, you get asked. The gatekeeper sees none of the server except a short list of files, and reaches the internet but not the server, the tailnet or AWS's facts. `check` tests that the project can't read the keys.
 - **Known sources.** Rex and Claude Code come from their makers' signed package sources. `setup` stops if a signing key isn't the one written in the script.
 - **Programs stay private.** A project sees only its own running programs, not those of the other projects or of the server. Their arguments can hold a password.
 - **Networks stay private.** Each project has its own network with its own `localhost`, so two projects can both run a site on port 3000, and neither can open the other's. A project reaches the internet, but not the server, another project, the tailnet or AWS's facts about the server. Rex still opens a project's site as `localhost` on your Mac.

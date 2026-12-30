@@ -12,10 +12,10 @@ from gatekeeper.settings import Settings, read_settings
 def settings(tmp_path: Path) -> Settings:
     (tmp_path / "keys").mkdir()
     places = {name: str(tmp_path / name) for name in ("state", "keys", "work")}
-    others = {"github": "", "api": "", "shared_list": str(tmp_path / "shared.json")}
-    repositories = {"repositories": {"me/app": "app", "me/new": "new"}}
+    lists = {name: str(tmp_path / name) for name in ("shared_list", "repositories")}
+    (tmp_path / "repositories").write_text('{"me/app": "app", "me/new": "new"}')
     file = tmp_path / "settings.json"
-    file.write_text(json.dumps({**places, **others, **repositories}))
+    file.write_text(json.dumps({**places, **lists, "github": "", "api": ""}))
     return read_settings(file)
 
 
@@ -38,6 +38,13 @@ def test_a_damaged_key_is_refused_without_showing_it(
     with pytest.raises(GateError) as found:
         settings.key_of("me/app")
     assert str(found.value).startswith("The key for me/app is damaged.")
+
+
+@pytest.mark.usefixtures("settings")
+def test_a_project_can_have_no_repository(tmp_path: Path) -> None:
+    (tmp_path / "repositories").unlink()
+    with pytest.raises(GateError, match="It has: none"):
+        read_settings(tmp_path / "settings.json").refuse_others("me/app")
 
 
 @pytest.mark.parametrize("name", ["me/other", "me/app.git", "", "../me/app"])

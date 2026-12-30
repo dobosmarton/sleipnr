@@ -117,10 +117,24 @@ only_exchanges_files() {
     [ "$answer" = '{"sleipnr": "shared files"}' ]
 }
 has_no_other_rights() {
-  local account=$1-files
+  local account=$1 project=$2
   [ "$(id -Gn "$account")" = "$account" ] && refused "$account" sudo -n true &&
-    refused "$account" ls "/home/$1" && [ "$(passwd -S "$account" | cut -d' ' -f2)" = L ]
+    refused "$account" ls "/home/$project" && [ "$(passwd -S "$account" | cut -d' ' -f2)" = L ]
 }
+# It has to answer, or a broken gatekeeper would look safe.
+gatekeeper_refuses_others() {
+  local answer
+  answer=$(inside "$1" git ls-remote sleipnr::sleipnr/example:.git 2>&1)
+  grep -q "This project doesn't use sleipnr/example" <<< "$answer"
+}
+hides_from_project() { [ -d "$2" ] && refused "$1" ls "$2"; }
+only_project_may_ask() { as "$1" test -w "$2" && refused "$3" test -w "$2"; }
+repositories_of() {
+  python3 -c 'import json, sys
+print(*json.load(open(sys.argv[1])), sep="\n")' "/etc/sleipnr/github/$1/repositories.json" 2> /dev/null
+}
+# With the address that everyone uses, and without asking anybody for a password.
+reaches_repository() { inside "$1" env GIT_TERMINAL_PROMPT=0 git ls-remote "https://github.com/$2.git" HEAD; }
 list_is_the_admins() {
   local list=/etc/sleipnr/files/$1.json
   [ ! -e "$list" ] || { mode_is "640 root" "$list" && refused "$1" test -w "$list"; }
@@ -171,7 +185,7 @@ show_version() {
 }
 
 main() {
-  local mac=$1 package project other
+  local mac=$1 package project other repository
   shift
 
   check "the first setup finished" first_setup_done
@@ -215,7 +229,14 @@ main() {
     check "$project can't use the server's Tailscale" refused "$project" tailscale status
     check "$project can't use cron, which runs outside its network" no_cron "$project"
     check "$project's file account only exchanges shared files" only_exchanges_files "$project"
-    check "$project's file account has no other rights" has_no_other_rights "$project"
+    check "$project's file account has no other rights" has_no_other_rights "$project-files" "$project"
+    check "$project's gatekeeper refuses other repositories" gatekeeper_refuses_others "$project"
+    check "$project's gatekeeper has no other rights" has_no_other_rights "$project-github" "$project"
+    check "$project can't read its GitHub keys" hides_from_project "$project" "/etc/sleipnr/github/$project"
+    check "$project can't change what was checked" hides_from_project "$project" "/var/lib/sleipnr/github/$project"
+    for repository in $(repositories_of "$project"); do
+      check "$project reaches $repository" reaches_repository "$project" "$repository"
+    done
     check "$project can't change what is shared" list_is_the_admins "$project"
     check "$project loads no claude.ai connectors" connectors_off "$project"
     check "$project's Claude reports to Rex" grep -q 'rex .*--agent claude' "/home/$project/.claude/settings.json"
@@ -227,6 +248,7 @@ main() {
       [ "$other" != "$project" ] || continue
       check "$project can't open $other's files" refused "$project" ls "/home/$other"
       check "$project can't exchange $other's files" refused "$project" ls "/run/sleipnr-files/$other"
+      check "$project can't ask $other's gatekeeper" only_project_may_ask "$other" "/run/sleipnr-github/$other/gate" "$project"
     done
   done
   return "$failed"

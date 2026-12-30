@@ -1,8 +1,21 @@
 """Checks the parts of setup.sh whose mistakes the server would ignore without a word."""
 
+from pathlib import Path
+
 from fakes import INFRA
+from gatekeeper.settings import read_settings
 
 SETUP = (INFRA / "scripts/setup.sh").read_text()
+
+
+def written_to(place: str) -> list[str]:
+    """The lines that setup.sh writes to a file."""
+    _, _, after = SETUP.partition(f'cat > "{place}" << ')
+    end, _, rest = after.partition("\n")
+    return rest.partition(f"\n{end}\n")[0].splitlines()
+
+
+GATEKEEPER = written_to("/etc/systemd/system/$unit@.service")
 
 
 def test_every_rule_for_dbus_names_an_interface() -> None:
@@ -14,7 +27,8 @@ def test_every_rule_for_dbus_names_an_interface() -> None:
 
 def test_projects_get_name_servers_from_a_folder() -> None:
     """The server replaces the file itself after a start, which would undo ours."""
-    (line,) = [line for line in SETUP.splitlines() if line.startswith("BindReadOnly")]
+    network = written_to("/etc/systemd/system/$unit.d/sleipnr-network.conf")
+    (line,) = [line for line in network if line.startswith("BindReadOnly")]
     assert line.endswith(":/run/systemd/resolve")
 
 
@@ -25,3 +39,43 @@ def test_the_servers_tailscale_is_closed_before_a_project_exists() -> None:
     assert "chmod 0700 /run/tailscale" in networks
     main = SETUP.partition("main() {")[2]
     assert main.index("install_networks") < main.index("add_project")
+
+
+def test_the_gatekeeper_sees_only_what_is_listed() -> None:
+    """It may read every file that it sees, so the list must never have the disk itself."""
+    seen = {
+        path.removeprefix("-").partition(":")[0]
+        for line in GATEKEEPER
+        if line.startswith(("BindPaths=", "BindReadOnlyPaths="))
+        for path in line.partition("=")[2].split()
+    }
+    assert "TemporaryFileSystem=/:ro" in GATEKEEPER
+    assert {path for path in seen if path.startswith("/dev")} == {
+        "/dev/null",
+        "/dev/urandom",
+    }
+    too_much = {
+        "/",
+        "/etc",
+        "/etc/ssl",
+        "/etc/sleipnr",
+        "/home",
+        "/proc",
+        "/run",
+        "/var",
+    }
+    assert not seen & too_much
+
+
+def test_the_gatekeeper_has_no_way_around_the_list() -> None:
+    assert "DevicePolicy=closed" in GATEKEEPER
+    assert "SystemCallFilter=~open_by_handle_at" in GATEKEEPER
+    assert "CapabilityBoundingSet=CAP_DAC_READ_SEARCH" in GATEKEEPER
+
+
+def test_the_gatekeeper_understands_its_settings(tmp_path: Path) -> None:
+    file = tmp_path / "settings.json"
+    file.write_text("\n".join(written_to("$settings/settings.json")))
+    settings = read_settings(file)
+    assert settings.github == "https://github.com"
+    assert settings.repositories == {}

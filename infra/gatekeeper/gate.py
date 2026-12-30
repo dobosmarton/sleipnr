@@ -8,13 +8,14 @@ import json
 import os
 import sys
 from collections.abc import Mapping
+from contextlib import suppress
 from pathlib import Path
 from typing import IO, Final, Never
 
 from lib.json_shapes import as_object
 
 from gatekeeper.messages import GateError, Wish, refusal, success
-from gatekeeper.mirror import ALONE, open_mirror
+from gatekeeper.mirror import ALONE, CLEAN_UP_NOW, open_mirror
 from gatekeeper.push import REPOSITORY, SETTINGS
 from gatekeeper.settings import read_settings
 from gatekeeper.wishes import carry_out
@@ -58,7 +59,8 @@ def _become_git(
     service: str, folder: Path, hooks: Path, for_the_hook: Mapping[str, str]
 ) -> Never:
     """From here on, Git itself talks to the project's Git."""
-    command = ["git", *LOCKS, "-c", f"core.hooksPath={hooks}", service, str(folder)]
+    options = (*CLEAN_UP_NOW, *LOCKS, "-c", f"core.hooksPath={hooks}")
+    command = ["git", *options, service, str(folder)]
     os.execvpe("git", command, {**os.environ, **ALONE, **for_the_hook})
 
 
@@ -83,7 +85,8 @@ def main() -> int:
             answer(Path(sys.argv[1]), requests, answers)
         except (GateError, OSError, ValueError) as problem:
             print(problem, file=sys.stderr)
-            answers.write(refusal(str(problem)))
+            with suppress(ConnectionError):  # the project may have hung up already
+                answers.write(refusal(str(problem)))
             return 1
     return 0
 

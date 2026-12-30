@@ -1,7 +1,7 @@
 """The project's side: brings its Git and the wishes of its agent to the gatekeeper.
 
-Git runs it as git-remote-sleipnr for every address that starts with sleipnr::, and a
-setting turns those on GitHub into such. It has no rights and knows no key.
+Git runs it as git-remote-sleipnr for the project's own repositories on GitHub, because of
+the rules in addresses.py. It has no rights and knows no key.
 """
 
 import getpass
@@ -12,8 +12,9 @@ import sys
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from threading import Thread
-from typing import Final
+from typing import Final, Never
 
+from gatekeeper.addresses import on_github, own_repository
 from gatekeeper.messages import GateError, Wish, result_in
 
 CHUNK_BYTES: Final = 64 * 1024
@@ -77,9 +78,18 @@ def _pass_on_answers(gate: socket.socket) -> None:
         sys.stdout.buffer.flush()
 
 
+def _leave_to_git(remote: str, address: str) -> Never:
+    """As if there was no rule: Git reads it from GitHub itself, without a key."""
+    os.execvp("git", ["git", "remote-https", remote, address])
+
+
 def main() -> int:
+    remote, address = sys.argv[1:]
+    repository = own_repository(address)
+    if repository is None:
+        _leave_to_git(remote, on_github(address))
     try:
-        bring_git(sys.argv[2].removesuffix(".git"))
+        bring_git(repository)
     except OSError as problem:
         print(UNREACHABLE.format(problem), file=sys.stderr, flush=True)
         return 1

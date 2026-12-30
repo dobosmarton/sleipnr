@@ -28,14 +28,14 @@ class Settings:
     # The folder that holds the project's code, and the list of what it shares.
     work: Path
     shared_list: Path
-    # Such as "me/app", and the folder in work that has its code.
+    # Such as "me/app", and the folder in work that has its code. github.sh saves the list.
     repositories: Mapping[str, str]
 
     def refuse_others(self, repository: str) -> None:
         """Raises an error if this repository isn't one of the project's."""
         if repository not in self.repositories:
-            own = ", ".join(self.repositories)
-            raise GateError(f"This project doesn't use {repository}, only {own}.")
+            own = ", ".join(self.repositories) or "none"
+            raise GateError(f"This project doesn't use {repository}. It has: {own}.")
 
     def key_of(self, repository: str) -> str | None:
         """Without a key, only public code can be read."""
@@ -55,7 +55,7 @@ def file_name(repository: str) -> str:
 
 def read_settings(path: Path) -> Settings:
     found = as_object(json.loads(path.read_text()))
-    repositories = as_object(found["repositories"])
+    list_of_them = Path(str(found["repositories"]))
     return Settings(
         github=str(found["github"]),
         api=str(found["api"]),
@@ -63,5 +63,10 @@ def read_settings(path: Path) -> Settings:
         keys=Path(str(found["keys"])),
         work=Path(str(found["work"])),
         shared_list=Path(str(found["shared_list"])),
-        repositories={name: str(folder) for name, folder in repositories.items()},
+        repositories=_repositories_in(list_of_them) if list_of_them.exists() else {},
     )
+
+
+def _repositories_in(path: Path) -> dict[str, str]:
+    folders = as_object(json.loads(path.read_text()))
+    return {name: str(folder) for name, folder in folders.items()}

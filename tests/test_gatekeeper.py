@@ -14,6 +14,7 @@ from threading import Thread
 
 import pytest
 from fakes import INFRA, FakeApi, Repository
+from gatekeeper.addresses import rules_for
 from gatekeeper.door import PLACE
 from gatekeeper.messages import GateError, Wish
 from gatekeeper.mirror import open_mirror
@@ -51,7 +52,7 @@ class World:
             cwd=self.code.folder,
             env={
                 **os.environ,
-                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "GIT_CONFIG_GLOBAL": str(self.root / "rules"),
                 "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
                 PLACE: str(self.socket),
             },
@@ -113,7 +114,7 @@ def world(tmp_path: Path, api: FakeApi) -> Generator[World]:
         world.github.parent.mkdir(parents=True)
         code.git("clone", "--quiet", "--bare", ".", str(world.github))
         code.git("remote", "add", "origin", APP)
-        code.git("config", "url.sleipnr::.insteadOf", "https://github.com/")
+        (tmp_path / "rules").write_text(rules_for(["me/app"]))
         world.become(private=False)
         write_helper(tmp_path / "bin/git-remote-sleipnr")
         gate.bind(str(world.socket))
@@ -144,8 +145,9 @@ def write_settings(root: Path, api: str) -> Path:
         "keys": str(root / "keys"),
         "work": str(root / "work"),
         "shared_list": str(root / "shared.json"),
-        "repositories": {"me/app": "app"},
+        "repositories": str(root / "repositories.json"),
     }
+    (root / "repositories.json").write_text(json.dumps({"me/app": "app"}))
     (root / "settings.json").write_text(json.dumps(settings))
     return root / "settings.json"
 
@@ -363,7 +365,20 @@ def test_the_agent_hears_why_not(world: World) -> None:
     assert not worked
     assert text == "main is not yours. Your branches start with agent/."
     other = world.use(Wish.LIST_PULL_REQUESTS, {"repository": "me/other"})
-    assert other == (False, "This project doesn't use me/other, only me/app.")
+    assert other == (False, "This project doesn't use me/other. It has: me/app.")
+
+
+def test_a_new_clone_starts_on_the_main_branch(world: World) -> None:
+    def branch_of_clone(folder: str) -> str:
+        done = world.git("clone", "--quiet", APP, str(world.root / folder))
+        assert done.stderr == ""
+        clone = Repository(world.root / folder)
+        return clone.git("symbolic-ref", "--short", "HEAD").strip()
+
+    assert branch_of_clone("first") == "main"
+    github = Repository(world.github)
+    github.git("branch", "--move", "main", "develop")
+    assert branch_of_clone("second") == "develop"
 
 
 def test_git_says_so_if_the_gatekeeper_is_not_there(world: World) -> None:
@@ -374,8 +389,25 @@ def test_git_says_so_if_the_gatekeeper_is_not_there(world: World) -> None:
     assert "Traceback" not in done.stderr
 
 
+def test_a_project_that_hangs_up_early_leaves_a_short_message(world: World) -> None:
+    project, gate = socket.socketpair()
+    with gate:
+        with project:
+            project.sendall(b'{"do": "git-upload-pack", "repository": "me/other"}\n')
+        done = subprocess.run(
+            [*GATE, str(world.root / "settings.json")],
+            cwd=INFRA,
+            stdin=gate.fileno(),
+            stdout=gate.fileno(),
+            stderr=subprocess.PIPE,
+            text=True,
+            check=False,
+        )
+    assert done.stderr == "This project doesn't use me/other. It has: me/app.\n"
+
+
 def test_another_repository_is_out_of_reach(world: World) -> None:
-    other = world.git("ls-remote", "https://github.com/me/other.git")
+    other = world.git("ls-remote", "sleipnr::me/other:.git")
     assert "This project doesn't use me/other" in other.stderr
-    outside = world.git("ls-remote", "https://github.com/../../github/me/app.git")
+    outside = world.git("ls-remote", "sleipnr::../../github/me/app:.git")
     assert "This project doesn't use" in outside.stderr
