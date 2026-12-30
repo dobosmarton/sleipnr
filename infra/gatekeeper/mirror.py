@@ -15,7 +15,7 @@ from typing import Final
 
 from lib.git_sign_in import environment_for
 
-from gatekeeper.messages import GateError
+from gatekeeper.messages import GateError, KeyRefusedError
 from gatekeeper.rules import Change
 from gatekeeper.settings import Settings, file_name
 
@@ -25,6 +25,8 @@ ALONE: Final = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
     "GIT_TERMINAL_PROMPT": "0",
 }
+# Git's own words.
+KEY_REFUSED: Final = "Authentication failed"
 # Git likes to clean up in the background, but everything here ends with the connection.
 CLEAN_UP_NOW: Final = ("-c", "maintenance.autoDetach=false")
 # While Git checks a push, no branch of this copy may change. A program that Git starts for a
@@ -133,6 +135,8 @@ class Mirror:
             check=False,
         )
         if done.returncode != 0:
+            if KEY_REFUSED in done.stderr:
+                raise KeyRefusedError
             raise GateError(done.stderr.strip())
         return done.stdout
 

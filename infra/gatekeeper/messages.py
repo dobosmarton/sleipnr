@@ -27,6 +27,16 @@ class GateError(Exception):
     """The gatekeeper says no. The agent sees the reason, so it never contains a key."""
 
 
+class KeyRefusedError(GateError):
+    """Limited keys expire, so this happens to everyone at some point."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "GitHub doesn't accept the key for this repository any more. The person you "
+            "work for has to replace it."
+        )
+
+
 # Git's own form for an error: four digits for the length, then this and the reason.
 ERROR: Final = b"ERR "
 LENGTH_DIGITS: Final = 4

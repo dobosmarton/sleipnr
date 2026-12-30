@@ -6,6 +6,7 @@ part of an address without a check.
 
 import json
 from collections.abc import Iterator, Mapping
+from http import HTTPStatus
 from http.client import HTTPException
 from typing import Final, Literal
 from urllib.error import HTTPError
@@ -13,7 +14,7 @@ from urllib.request import Request, urlopen
 
 from lib.json_shapes import as_object, as_objects, look_up
 
-from gatekeeper.messages import GateError
+from gatekeeper.messages import GateError, KeyRefusedError
 from gatekeeper.settings import Settings
 
 TIMEOUT_SECONDS: Final = 10
@@ -65,6 +66,8 @@ class GitHubApi:
                 found: object = json.load(answer)
         except HTTPError as error:
             with error:
+                if error.code == HTTPStatus.UNAUTHORIZED:
+                    raise KeyRefusedError from error
                 raise GateError(_reason_in(error)) from error
         except (OSError, HTTPException, ValueError) as error:
             raise GateError(f"GitHub gives no proper answer: {error}") from error
