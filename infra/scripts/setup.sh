@@ -287,7 +287,8 @@ RuntimeMaxSec=30min
 TemporaryFileSystem=/:ro
 BindReadOnlyPaths=/usr /bin /lib /dev/null /dev/urandom
 BindReadOnlyPaths=/etc/passwd /etc/group /etc/ssl/openssl.cnf /etc/ssl/certs
-BindReadOnlyPaths=/etc/nsswitch.conf /etc/resolv.conf /etc/sleipnr/resolve:/run/systemd/resolve
+# The server's own resolv.conf names its localhost, which is closed below.
+BindReadOnlyPaths=/etc/nsswitch.conf /etc/sleipnr/resolve/stub-resolv.conf:/etc/resolv.conf
 BindReadOnlyPaths=$settings -/etc/sleipnr/files/$project.json -/home/$project/work
 BindPaths=$state
 DevicePolicy=closed

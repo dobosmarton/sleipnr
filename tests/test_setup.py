@@ -67,6 +67,23 @@ def test_the_gatekeeper_sees_only_what_is_listed() -> None:
     assert not seen & too_much
 
 
+def test_the_gatekeeper_asks_a_name_server_that_it_reaches() -> None:
+    """systemd follows links, so the server's resolv.conf would bring its localhost."""
+    name_servers = [
+        path
+        for line in GATEKEEPER
+        if line.startswith("BindReadOnlyPaths=")
+        for path in line.partition("=")[2].split()
+        if "resolv" in path
+    ]
+    assert name_servers == ["/etc/sleipnr/resolve/stub-resolv.conf:/etc/resolv.conf"]
+    address = "169.254.169.253"
+    assert (
+        f"echo 'nameserver {address}' > /etc/sleipnr/resolve/stub-resolv.conf" in SETUP
+    )
+    assert f"IPAddressAllow={address}" in GATEKEEPER
+
+
 def test_the_gatekeeper_has_no_way_around_the_list() -> None:
     assert "DevicePolicy=closed" in GATEKEEPER
     assert "SystemCallFilter=~open_by_handle_at" in GATEKEEPER
