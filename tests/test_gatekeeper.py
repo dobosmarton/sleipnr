@@ -1,0 +1,349 @@
+"""Offline tests of the whole way of a push, with real Git and a folder as GitHub."""
+
+import json
+import os
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+from collections.abc import Generator
+from dataclasses import dataclass
+from pathlib import Path
+from threading import Thread
+
+import pytest
+from fakes import INFRA, Repository
+from gatekeeper.door import PLACE
+from gatekeeper.messages import CONFIRM_TOOL
+from gatekeeper.mirror import open_mirror
+from gatekeeper.push import Push
+from gatekeeper.rules import Change
+from gatekeeper.settings import GateError, read_settings
+from lib.json_shapes import as_object
+
+APP = "https://github.com/me/app.git"
+OWN_BRANCH = "refs/heads/agent/fix"
+PUSH = ("push", "origin", "HEAD:agent/fix")
+# What systemd does on the server: one program for each connection.
+GATE = [sys.executable, "-m", "gatekeeper.gate"]
+
+
+@dataclass(frozen=True, slots=True)
+class World:
+    root: Path
+    socket: Path
+
+    @property
+    def github(self) -> Path:
+        return self.root / "github/me/app.git"
+
+    @property
+    def code(self) -> Repository:
+        """For the steps before a test. They fail loudly, and don't need the gatekeeper."""
+        return Repository(self.root / "work/app")
+
+    def git(self, *arguments: str) -> subprocess.CompletedProcess[str]:
+        """As the agent does it. Its Git finds the helper on the PATH."""
+        return subprocess.run(
+            ["git", *arguments],
+            cwd=self.code.folder,
+            env={
+                **os.environ,
+                "GIT_CONFIG_GLOBAL": "/dev/null",
+                "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
+                PLACE: str(self.socket),
+            },
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def commit(self, name: str, contents: str = "new") -> str:
+        self.code.write(name, contents)
+        self.code.git("add", "--force", name)
+        self.code.git("commit", "--quiet", "--message", f"Change {name}")
+        return self.code.git("rev-parse", "HEAD")
+
+    def on_github(self) -> dict[str, str]:
+        command = ["git", "for-each-ref", "--format=%(refname) %(objectname)"]
+        lines = subprocess.check_output(command, cwd=self.github, text=True)
+        return dict(line.split() for line in lines.splitlines())
+
+    def become(self, *, private: bool) -> None:
+        facts = self.root / "api/repos/me/app"
+        facts.parent.mkdir(parents=True, exist_ok=True)
+        facts.write_text(json.dumps({"private": private}))
+
+    def say_yes(self, printed: str) -> dict[str, object]:
+        """What the agent does with the message of git push, after you agreed."""
+        found = re.search(r"\{.*\}", printed)
+        assert found, printed
+        question = as_object(json.loads(found[0]))
+        call = {"name": CONFIRM_TOOL, "arguments": question}
+        message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call}
+        done = subprocess.run(
+            [sys.executable, "-m", "gatekeeper.confirm"],
+            cwd=INFRA,
+            env={**os.environ, PLACE: str(self.socket)},
+            input=json.dumps(message) + "\n",
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        assert '"isError": false' in done.stdout, done.stdout
+        return question
+
+
+@pytest.fixture
+def world(tmp_path: Path) -> Generator[World]:
+    """A project whose repository is on GitHub, with one commit on main."""
+    # The address of a socket can't be as long as tmp_path.
+    with tempfile.TemporaryDirectory() as short, socket.socket(socket.AF_UNIX) as gate:
+        world = World(tmp_path, Path(short) / "gate")
+        code = Repository.create(world.code.folder)
+        world.github.parent.mkdir(parents=True)
+        code.git("clone", "--quiet", "--bare", ".", str(world.github))
+        code.git("remote", "add", "origin", APP)
+        code.git("config", "url.sleipnr::.insteadOf", "https://github.com/")
+        world.become(private=False)
+        write_helper(tmp_path / "bin/git-remote-sleipnr")
+        gate.bind(str(world.socket))
+        gate.listen()
+        settings = write_settings(tmp_path)
+        Thread(target=answer_all, args=(gate, settings), daemon=True).start()
+        yield world
+
+
+def write_helper(path: Path) -> None:
+    path.parent.mkdir()
+    path.write_text(
+        f'#!/bin/sh\nPYTHONPATH={INFRA} exec {sys.executable} -m gatekeeper.door "$@"\n'
+    )
+    path.chmod(0o755)
+
+
+def write_settings(root: Path) -> Path:
+    shared = {
+        "app": {"to_server": [".env"], "both_ways": ["notes"]},
+        "data": {"to_server": [], "both_ways": ["."]},
+    }
+    (root / "shared.json").write_text(json.dumps(shared))
+    settings = {
+        "github": str(root / "github"),
+        "api": f"file://{root / 'api'}",
+        "state": str(root / "state"),
+        "keys": str(root / "keys"),
+        "work": str(root / "work"),
+        "shared_list": str(root / "shared.json"),
+        "repositories": {"me/app": "app"},
+    }
+    (root / "settings.json").write_text(json.dumps(settings))
+    return root / "settings.json"
+
+
+def answer_all(gate: socket.socket, settings: Path) -> None:
+    while True:
+        try:
+            connection, _ = gate.accept()
+        except OSError:
+            return  # the test is over
+        with connection:
+            subprocess.run(
+                [*GATE, str(settings)],
+                cwd=INFRA,
+                stdin=connection.fileno(),
+                stdout=connection.fileno(),
+                stderr=subprocess.DEVNULL,
+                check=False,
+            )
+
+
+class TestPrivateRepository:
+    @pytest.fixture(autouse=True)
+    def private(self, world: World) -> None:
+        world.become(private=True)
+
+    def test_the_agent_can_push_its_own_branch(self, world: World) -> None:
+        commit = world.commit("a.txt")
+        done = world.git(*PUSH)
+        assert done.returncode == 0, done.stderr
+        assert world.on_github()[OWN_BRANCH] == commit
+
+    def test_the_agent_can_fetch_what_others_pushed(self, world: World) -> None:
+        someone = Repository.create(world.root / "someone")
+        someone.git("fetch", "--quiet", str(world.github), "main")
+        someone.git("reset", "--quiet", "--hard", "FETCH_HEAD")
+        someone.write("theirs.txt", "")
+        someone.commit()
+        someone.git("push", "--quiet", str(world.github), "HEAD:main")
+        assert world.git("fetch", "origin").returncode == 0
+        assert "theirs.txt" in world.git("ls-tree", "--name-only", "FETCH_HEAD").stdout
+
+    @pytest.mark.parametrize(
+        ("target", "reason"),
+        [
+            ("HEAD:main", "refs/heads/main is not yours"),
+            ("HEAD:refs/tags/v1", "refs/tags/v1 is not yours"),
+            ("HEAD:refs/heads/agent", "refs/heads/agent is not yours"),
+            ("HEAD:refs/pull/1/head", "is not yours"),
+        ],
+    )
+    def test_nothing_else_can_be_pushed(
+        self, world: World, target: str, reason: str
+    ) -> None:
+        before = world.on_github()
+        world.commit("a.txt")
+        done = world.git("push", "--force", "origin", target)
+        assert done.returncode != 0
+        assert reason in done.stderr
+        assert world.on_github() == before
+
+    def test_one_wrong_branch_stops_the_whole_push(self, world: World) -> None:
+        before = world.on_github()
+        world.commit("a.txt")
+        done = world.git("push", "origin", "HEAD:agent/fix", "HEAD:main")
+        assert done.returncode != 0
+        assert world.on_github() == before
+
+    def test_commits_on_github_are_never_lost(self, world: World) -> None:
+        world.commit("a.txt")
+        assert world.git(*PUSH).returncode == 0
+        before = world.on_github()
+        world.code.git("reset", "--quiet", "--hard", "HEAD~1")
+        world.commit("b.txt")
+        rewritten = world.git("push", "--force", "origin", "HEAD:agent/fix")
+        assert "has other commits on GitHub" in rewritten.stderr
+        deleted = world.git("push", "origin", ":agent/fix")
+        assert "Only a person deletes" in deleted.stderr
+        assert world.on_github() == before
+
+    def test_what_github_runs_can_not_be_changed(self, world: World) -> None:
+        world.commit(".github/workflows/test.yml")
+        done = world.git(*PUSH)
+        assert "Only a person changes what GitHub runs" in done.stderr
+        assert OWN_BRANCH not in world.on_github()
+
+    def test_a_merge_can_not_hide_a_change(self, world: World) -> None:
+        world.code.git("switch", "--quiet", "--create", "agent/fix")
+        world.commit("a.txt")
+        world.code.git("switch", "--quiet", "--create", "agent/other", "main")
+        world.commit("b.txt")
+        world.code.git("merge", "--quiet", "--no-commit", "agent/fix")
+        world.commit(".github/workflows/test.yml")
+        world.code.git("rev-parse", "--verify", "HEAD^2")  # it is a merge
+        done = world.git(*PUSH)
+        assert "Only a person changes what GitHub runs" in done.stderr
+
+    def test_a_copy_without_the_history_can_push(self, world: World) -> None:
+        assert world.git("fetch", "--depth=1", "origin", "main").returncode == 0
+        world.code.git("reset", "--quiet", "--hard", "FETCH_HEAD")
+        assert world.code.git("rev-parse", "--is-shallow-repository") == "true"
+        commit = world.commit("a.txt")
+        done = world.git(*PUSH)
+        assert done.returncode == 0, done.stderr
+        assert world.on_github()[OWN_BRANCH] == commit
+
+    def test_a_workflow_that_came_from_main_is_no_change(self, world: World) -> None:
+        world.code.git("switch", "--quiet", "--create", "agent/fix")
+        world.commit("a.txt")
+        world.code.git("switch", "--quiet", "main")
+        world.commit(".github/workflows/test.yml")
+        world.code.git("push", "--quiet", str(world.github), "main")
+        world.code.git("switch", "--quiet", "agent/fix")
+        world.code.git("merge", "--quiet", "--no-edit", "main")
+        done = world.git("push", "origin", "agent/fix")
+        assert done.returncode == 0, done.stderr
+
+
+class TestPublicRepository:
+    def test_a_new_branch_needs_your_yes_and_later_pushes_do_not(
+        self, world: World
+    ) -> None:
+        commit = world.commit("a.txt")
+        first = world.git(*PUSH)
+        assert first.returncode != 0
+        assert "Nothing was pushed yet" in first.stderr
+        assert OWN_BRANCH not in world.on_github()
+        question = world.say_yes(first.stderr)
+        assert (question["branch"], question["commit"]) == ("agent/fix", commit)
+        assert world.git(*PUSH).returncode == 0
+        later = world.commit("b.txt")
+        assert world.git(*PUSH).returncode == 0
+        assert world.on_github()[OWN_BRANCH] == later
+
+    def test_a_yes_is_only_for_what_you_saw(self, world: World) -> None:
+        world.commit("a.txt")
+        world.say_yes(world.git(*PUSH).stderr)
+        world.commit("b.txt")
+        assert world.git(*PUSH).returncode != 0
+        assert OWN_BRANCH not in world.on_github()
+
+    @pytest.mark.parametrize(
+        ("name", "contents"),
+        [
+            (".env", "anything"),
+            ("notes/today.md", "anything"),
+            ("harmless.txt", "KEY=12345"),
+            ("copy.csv", "a,b,c"),
+        ],
+    )
+    def test_a_private_file_needs_another_yes(
+        self, world: World, name: str, contents: str
+    ) -> None:
+        """By its name, or because it is a copy of one that has another name."""
+        world.commit("a.txt")
+        world.say_yes(world.git(*PUSH).stderr)
+        assert world.git(*PUSH).returncode == 0
+        (world.code.folder / ".env").write_text("KEY=12345")
+        (world.root / "work/data").mkdir()
+        (world.root / "work/data/prices.csv").write_text("a,b,c")
+        before = world.on_github()
+        world.commit(name, contents)
+        second = world.git(*PUSH)
+        assert second.returncode != 0
+        assert world.on_github() == before
+        assert world.say_yes(second.stderr)["private_files"] == [name]
+        assert world.git(*PUSH).returncode == 0
+
+    def test_a_new_branch_can_not_pass_as_an_old_one(self, world: World) -> None:
+        """What a push says about the branch comes from the project, so it can be a lie."""
+        settings = read_settings(world.root / "settings.json")
+        open_mirror(settings, "me/app").refresh()
+        main = world.on_github()["refs/heads/main"]
+        lie = Change(old=main, new=main, ref=OWN_BRANCH)
+        with pytest.raises(GateError, match="changed on GitHub in the meantime"):
+            Push(settings, "me/app", [lie]).let_through()
+        assert OWN_BRANCH not in world.on_github()
+
+    def test_a_private_file_is_found_although_a_later_commit_deletes_it(
+        self, world: World
+    ) -> None:
+        world.commit(".env", "KEY=12345")
+        world.code.git("rm", "--quiet", ".env")
+        world.code.git("commit", "--quiet", "--message", "Remove it")
+        refused = world.git(*PUSH)
+        assert world.say_yes(refused.stderr)["private_files"] == [".env"]
+
+    def test_a_repository_that_github_says_nothing_about_counts_as_public(
+        self, world: World
+    ) -> None:
+        (world.root / "api/repos/me/app").unlink()
+        world.commit("a.txt")
+        done = world.git(*PUSH)
+        assert "Nothing was pushed yet" in done.stderr
+
+
+def test_git_says_so_if_the_gatekeeper_is_not_there(world: World) -> None:
+    world.socket.unlink()
+    done = world.git("fetch", "origin")
+    assert done.returncode != 0
+    assert "The gatekeeper can't be reached" in done.stderr
+    assert "Traceback" not in done.stderr
+
+
+def test_another_repository_is_out_of_reach(world: World) -> None:
+    other = world.git("ls-remote", "https://github.com/me/other.git")
+    assert "This project doesn't use me/other" in other.stderr
+    outside = world.git("ls-remote", "https://github.com/../../github/me/app.git")
+    assert "This project doesn't use" in outside.stderr

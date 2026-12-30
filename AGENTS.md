@@ -10,6 +10,7 @@ Sleipnr is a general harness: it runs projects written in any language. It owns 
 - The server gets only the packages that `tests/test_boundary.py` lists. Before you add one there, ask whether Sleipnr would need it with no project on the server.
 - A project's programs are started by its account's own services (`user@.service`), because these put them in the project's network and hide everyone else's programs. Start nothing for a project any other way: cron, `sudo -u p1` and plain SSH are outside. `server.py shell` goes in, and a test in `check.sh` looks from there with `inside`.
 - A project has at most one GitHub account. If it has one, everything about its code goes through `lib/github.py` with that account, and never with the one that `gh` happens to use. Never show a token.
+- What an agent may push is decided in `gatekeeper/rules.py`, outside the project's account. Everything a project sends there can be a lie, also what Git reports about a branch, so compare it with the gatekeeper's own copy. When in doubt, refuse. The tool `confirm_push` keeps its mark `requiresUserInteraction`: without it, the agent could answer for the person.
 - Code comes in through `lib/delivery.py`, without the files that Git ignores. Setup never installs or runs what came in.
 - Only its owner decides which ignored files a project shares. `lib/project_sync.py` keeps them the same on both sides. Never read the shared files of a real project: test with made-up ones. Keys go only to the server, and the Mac treats everything that comes back as untrusted.
 - If a project can't do something from its own account, solve it for every project or not at all.
@@ -43,7 +44,7 @@ Access rules and device approval live in `infra/tailnet.py`, with real addresses
 
 ## Code
 
-In `infra/`, `wizard.py`, `server.py`, `tailnet.py`, `wake.py` and `files.py` are the commands, and none imports another. `steps/` holds the wizard's steps, and `lib/` what all commands share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. `lib/shared_folder.py` and `lib/frames.py` run on both sides, so they need nothing but Python itself. Each has its own test file, and what tests share is in `tests/fakes.py`.
+In `infra/`, `wizard.py`, `server.py`, `tailnet.py`, `wake.py` and `files.py` are the commands, and none imports another. `steps/` holds the wizard's steps, and `lib/` what all commands share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. `gatekeeper/` is what will stand between a project and GitHub; `setup.sh` doesn't install it yet. It and `lib/shared_folder.py`, `lib/shared_list.py`, `lib/json_shapes.py`, `lib/frames.py` and `lib/git_sign_in.py` also run on the server, so they need nothing but Python itself. Each has its own test file, and what tests share is in `tests/fakes.py`.
 
 Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
 

@@ -14,11 +14,19 @@ SCRIPTS_FOR_THE_SERVER: Final = [
     INFRA / "aws/server.yaml",
     *sorted((INFRA / "scripts").glob("*.sh")),
 ]
-PYTHON_FOR_THE_SERVER: Final = [
+INSTALLED_PYTHON: Final = [
     *sorted((INFRA / "scripts").glob("*.py")),
     INFRA / "lib/shared_folder.py",
+    INFRA / "lib/json_shapes.py",
+    INFRA / "lib/shared_list.py",
     INFRA / "lib/frames.py",
 ]
+# setup.sh doesn't install the gatekeeper yet.
+GATEKEEPER: Final = [
+    *sorted((INFRA / "gatekeeper").glob("*.py")),
+    INFRA / "lib/git_sign_in.py",
+]
+PYTHON_FOR_THE_SERVER: Final = [*INSTALLED_PYTHON, *GATEKEEPER]
 IMPORT: Final = re.compile(r"^(?:from|import) ([\w.]+)", re.MULTILINE)
 
 
@@ -39,12 +47,12 @@ def test_python_on_the_server_needs_nothing_but_python() -> None:
         for script in PYTHON_FOR_THE_SERVER
         for name in IMPORT.findall(script.read_text())
     }
-    own = {f"lib.{path.stem}" for path in PYTHON_FOR_THE_SERVER}
+    own = {f"{path.parent.name}.{path.stem}" for path in PYTHON_FOR_THE_SERVER}
     others = {name.partition(".")[0] for name in imported - own}
     assert others <= sys.stdlib_module_names
 
 
 def test_setup_brings_all_of_that_python() -> None:
     script, _ = setup_script(DEV1)
-    for part in PYTHON_FOR_THE_SERVER:
+    for part in INSTALLED_PYTHON:
         assert shlex.quote(part.read_text()) in script

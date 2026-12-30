@@ -1,0 +1,84 @@
+"""What an agent may push. Nothing here knows Git or GitHub, so every rule is easy to test."""
+
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from typing import Final
+
+BRANCHES: Final = "refs/heads/"
+OF_THE_AGENT: Final = "agent/"
+# GitHub runs what is in here, with rights that the agent doesn't have.
+WORKFLOWS: Final = ".github/workflows/"
+# You have to be able to read the question on a phone.
+MOST_FILES_SHOWN: Final = 20
+
+
+@dataclass(frozen=True, slots=True)
+class Change:
+    """One line of a push. An ID of only zeros means that there is nothing."""
+
+    old: str
+    new: str
+    ref: str
+
+    @property
+    def is_new(self) -> bool:
+        return not self.old.strip("0")
+
+    @property
+    def is_deletion(self) -> bool:
+        return not self.new.strip("0")
+
+    @property
+    def branch(self) -> str:
+        return self.ref.removeprefix(BRANCHES)
+
+
+@dataclass(frozen=True, slots=True)
+class Question:
+    """What you say yes to. The gatekeeper lets through exactly this and nothing else."""
+
+    branch: str
+    commit: str
+    private_files: tuple[str, ...] = ()
+
+
+def refused_by_name(change: Change) -> str | None:
+    """The reason, if this can't be pushed whatever is in it."""
+    if not change.ref.startswith(BRANCHES + OF_THE_AGENT):
+        return (
+            f"{change.ref} is not yours. Push to a branch that starts with "
+            f"{OF_THE_AGENT}, and open a pull request."
+        )
+    if change.is_deletion:
+        return f"{change.branch} stays. Only a person deletes branches."
+    return None
+
+
+def refused_by_contents(
+    change: Change, paths: Iterable[str], *, rewrites: bool
+) -> str | None:
+    """The reason, if this can't be pushed because of what is in it."""
+    if rewrites:
+        return (
+            f"{change.branch} has other commits on GitHub, and they stay. Merge them, or "
+            "push to a new branch."
+        )
+    if workflows := sorted(path for path in paths if path.startswith(WORKFLOWS)):
+        return f"Only a person changes what GitHub runs: {', '.join(workflows)}."
+    return None
+
+
+def question_about(change: Change, private_files: Iterable[str]) -> Question | None:
+    """Only for a public repository: what was there once stays known to everyone."""
+    found = sorted(private_files)
+    if change.is_new or found:
+        return Question(change.branch, change.new, _shown(found))
+    return None
+
+
+def _shown(files: Sequence[str]) -> tuple[str, ...]:
+    names = [file if file.isprintable() else ascii(file) for file in files]
+    more = len(names) - MOST_FILES_SHOWN
+    if more > 0:
+        return (*names[:MOST_FILES_SHOWN], f"and {more} more")
+    return tuple(names)

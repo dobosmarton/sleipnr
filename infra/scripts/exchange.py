@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import IO, Final
 
 from lib.frames import LATEST_TIME, FrameError, receive_contents, receive_line, send
+from lib.json_shapes import as_object
 from lib.shared_folder import (
     EVERYTHING,
     MAX_FILE_BYTES,
@@ -26,6 +27,7 @@ from lib.shared_folder import (
     read,
     write,
 )
+from lib.shared_list import read_list
 
 GREETING: Final = {"sleipnr": "shared files"}
 LISTS: Final = Path("/etc/sleipnr/files")
@@ -34,31 +36,6 @@ NOT_LITERAL_IN_GIT: Final = re.compile(r"[\\*?\[ ]")
 
 class RequestError(Exception):
     """The Mac asked for something that isn't shared, or in a wrong way."""
-
-
-def _object(value: object) -> dict[str, object]:
-    if not isinstance(value, dict):
-        raise RequestError("This is not an object.")
-    return {str(key): one for key, one in value.items()}
-
-
-def _names(value: object) -> tuple[str, ...]:
-    if not isinstance(value, list):
-        raise RequestError("This is not a list.")
-    return tuple(str(one) for one in value)
-
-
-def read_list(path: Path) -> dict[str, Shared]:
-    if not path.exists():
-        return {}
-    folders = _object(json.loads(path.read_text()))
-    return {
-        name: Shared(
-            to_server=_names(_object(shared)["to_server"]),
-            both_ways=_names(_object(shared)["both_ways"]),
-        )
-        for name, shared in folders.items()
-    }
 
 
 def folder_id(note: Path) -> str:
@@ -92,7 +69,7 @@ class Exchange:
     def serve(self, requests: IO[bytes], answers: IO[bytes]) -> None:
         send(answers, GREETING)
         while line := receive_line(requests):
-            request = _object(json.loads(line))
+            request = as_object(json.loads(line))
             answer, contents = self._answer(request, requests)
             send(answers, answer, contents)
 

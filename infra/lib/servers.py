@@ -231,6 +231,8 @@ def setup_script(server: Server) -> tuple[str, str]:
         "EXCHANGE": read_script("exchange.py"),
         "FILE_DOOR": read_script("file_door.py"),
         "SHARED_FOLDER": (INFRA / "lib/shared_folder.py").read_text(),
+        "JSON_SHAPES": (INFRA / "lib/json_shapes.py").read_text(),
+        "SHARED_LIST": (INFRA / "lib/shared_list.py").read_text(),
         "FRAMES": (INFRA / "lib/frames.py").read_text(),
     }
     values = "".join(f"{name}={shlex.quote(text)}\n" for name, text in parts.items())

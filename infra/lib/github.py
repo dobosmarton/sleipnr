@@ -14,9 +14,9 @@ from typing import Final
 from pydantic import BaseModel
 
 from lib.common import InfraError, parse
+from lib.git_sign_in import HOST, environment_for
 from lib.server_config import GitHubAccount
 
-HOST: Final = "github.com"
 ADDRESS: Final = re.compile(
     rf"(?:https://|(?:ssh://)?git@){re.escape(HOST)}[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?",
     re.IGNORECASE,
@@ -25,11 +25,6 @@ NOT_FOUND: Final = "(HTTP 404)"
 # gh prefers these to every account that you signed in with.
 TOKEN_FOR_GH: Final = "GH_TOKEN"
 OTHER_TOKENS: Final = (TOKEN_FOR_GH, "GITHUB_TOKEN")
-# Git asks this program for the sign-in. The token itself isn't in the command.
-TOKEN_FOR_GIT: Final = "SLEIPNR_GITHUB_TOKEN"
-ANSWER_GIT: Final = (
-    f'!f() {{ echo username=x-access-token; echo "password=${TOKEN_FOR_GIT}"; }}; f'
-)
 
 
 class GitHubError(InfraError):
@@ -110,28 +105,11 @@ def look_up(login: str) -> GitHubAccount:
 
 
 def sign_in(address: str, account: GitHubAccount | None) -> dict[str, str]:
-    """What git needs to open this one address as this account. Without one, nothing.
-
-    It goes through the environment, so git saves none of it, and it counts more than what
-    is set on this Mac: another account, an SSH key, or a rule that changes addresses.
-    """
+    """What git needs to open this one address as this account. Without one, nothing."""
     repository = repository_at(address)
     if account is None or repository is None:
         return {}
-    settings = {
-        f"url.https://{HOST}/{repository}.git.insteadOf": address,
-        # Empty means: forget every program that was set to answer before.
-        "credential.helper": "",
-        f"credential.https://{HOST}.helper": ANSWER_GIT,
-    }
-    environment = {
-        TOKEN_FOR_GIT: _token_of(account.login),
-        "GIT_CONFIG_COUNT": str(len(settings)),
-    }
-    for number, (key, value) in enumerate(settings.items()):
-        environment[f"GIT_CONFIG_KEY_{number}"] = key
-        environment[f"GIT_CONFIG_VALUE_{number}"] = value
-    return environment
+    return environment_for(repository, address, _token_of(account.login))
 
 
 def _token_of(login: str) -> str:

@@ -171,6 +171,8 @@ install_file_exchange() {
   mkdir -p "$folder/lib" "$folder/empty" /etc/sleipnr/files
   printf '%s' "$EXCHANGE" > "$folder/exchange.py"
   printf '%s' "$SHARED_FOLDER" > "$folder/lib/shared_folder.py"
+  printf '%s' "$JSON_SHAPES" > "$folder/lib/json_shapes.py"
+  printf '%s' "$SHARED_LIST" > "$folder/lib/shared_list.py"
   printf '%s' "$FRAMES" > "$folder/lib/frames.py"
   printf '%s' "$FILE_DOOR" > "$work/file-door"
   install -m 0755 "$work/file-door" /usr/local/bin/sleipnr-file-door
