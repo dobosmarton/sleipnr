@@ -33,7 +33,6 @@ type input struct {
 	Type        string `json:"type"`
 	Description string `json:"description,omitempty"`
 	Default     any    `json:"default,omitempty"`
-	Items       *input `json:"items,omitempty"`
 }
 
 var (
@@ -57,12 +56,8 @@ var tools = []tool{
 		Title: "Push to a public repository",
 		Description: "Asks the person you work for whether a push may go to a public repository. Call it " +
 			"only after git push told you to, with exactly the values that it printed. After a yes, push again.",
-		Input: object(map[string]input{
-			"branch":        text,
-			"commit":        text,
-			"private_files": {Type: "array", Items: &text},
-		}, "branch", "commit", "private_files"),
-		Meta: askEveryTime,
+		Input: object(map[string]input{"branch": text, "commit": text}, "branch", "commit"),
+		Meta:  askEveryTime,
 	},
 	{
 		Name:        protocol.ListPullRequests,

@@ -19,7 +19,7 @@ const (
 	ofTheAgent = "agent/"
 	// GitHub runs what is in here, with rights that the agent doesn't have.
 	workflows = ".github/workflows"
-	// You have to be able to read the question on a phone.
+	// A shared folder can have thousands of files.
 	mostFilesShown = 20
 )
 
@@ -38,9 +38,8 @@ func isNothing(id string) bool { return strings.Trim(id, "0") == "" }
 
 // question is what you say yes to. The gatekeeper lets through exactly this and nothing else.
 type question struct {
-	Branch       string   `json:"branch"`
-	Commit       string   `json:"commit"`
-	PrivateFiles []string `json:"private_files"`
+	Branch string `json:"branch"`
+	Commit string `json:"commit"`
 }
 
 // checkName has the reason if this can't be pushed, whatever is in it.
@@ -109,10 +108,26 @@ func checkWriting(branch string, isFromHere bool) error {
 	return nil
 }
 
-// questionAbout is only for a public repository. What was there once stays known to everyone.
-func questionAbout(c change, privateFiles []string) (question, bool) {
-	isNeeded := c.isNew() || len(privateFiles) > 0
-	return question{c.branch(), c.new, shown(privateFiles)}, isNeeded
+// checkPrivate has the reason if everyone could read these files after the push. No yes helps,
+// because a yes is quickly said, and what was public once stays known.
+func checkPrivate(c change, files []string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	return protocol.Refuse("Everyone can read this repository, and %s has private files or copies of them: %s. "+
+		"Take them out of each new commit. Deleting them in a later one is not enough. Only the person you "+
+		"work for can publish them, from their own computer.", c.branch(), strings.Join(shown(files), ", "))
+}
+
+// questionsAbout has one for each branch that GitHub doesn't have yet.
+func questionsAbout(changes []change) []question {
+	var questions []question
+	for _, one := range changes {
+		if one.isNew() {
+			questions = append(questions, question{one.branch(), one.new})
+		}
+	}
+	return questions
 }
 
 func shown(files []string) []string {

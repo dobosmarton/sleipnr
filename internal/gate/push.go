@@ -73,17 +73,13 @@ func (p *push) letThrough(ctx context.Context) error {
 	if err := p.checkEach(func(c change) error { return p.checkContents(ctx, c) }); err != nil {
 		return err
 	}
-	questions, err := p.questions(ctx)
-	if err != nil {
-		return err
-	}
-	if err := p.needYesTo(questions); err != nil {
+	if err := p.checkForEveryone(ctx); err != nil {
 		return err
 	}
 	if err := p.mirror.publish(ctx, p.changes); err != nil {
 		return err
 	}
-	for _, one := range questions {
+	for _, one := range questionsAbout(p.changes) {
 		if err := p.answers.forget(one); err != nil {
 			return err
 		}
@@ -129,26 +125,27 @@ func (p *push) checkContents(ctx context.Context, c change) error {
 	return checkPaths(paths)
 }
 
-func (p *push) questions(ctx context.Context) ([]question, error) {
+// checkForEveryone has the reason if a public repository can't have this, or not yet.
+func (p *push) checkForEveryone(ctx context.Context) error {
 	api, err := p.settings.api(p.repository)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	everyoneCanRead, err := isPublic(ctx, api)
 	if err != nil || !everyoneCanRead {
-		return nil, err
+		return err
 	}
-	var questions []question
-	for _, one := range p.changes {
-		private, err := p.privateFilesIn(ctx, one)
+	err = p.checkEach(func(c change) error {
+		files, err := p.privateFilesIn(ctx, c)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		if asked, isNeeded := questionAbout(one, private); isNeeded {
-			questions = append(questions, asked)
-		}
+		return checkPrivate(c, files)
+	})
+	if err != nil {
+		return err
 	}
-	return questions, nil
+	return p.needYesTo(questionsAbout(p.changes))
 }
 
 func (p *push) privateFilesIn(ctx context.Context, c change) ([]string, error) {
@@ -203,7 +200,7 @@ func (p *push) needYesTo(questions []question) error {
 }
 
 // isPublic says whether everyone can read a repository. That can change at any time, so it asks
-// each time. It is also yes if GitHub doesn't say, because then you get asked.
+// each time. It is also yes if GitHub doesn't say, because that is the careful answer.
 func isPublic(ctx context.Context, api *github.API) (bool, error) {
 	var facts struct {
 		Private bool `json:"private"`

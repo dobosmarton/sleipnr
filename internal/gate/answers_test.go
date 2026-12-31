@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-var asked = question{"agent/fix", after, []string{".env"}}
+var asked = question{"agent/fix", after}
 
 func isYes(t *testing.T, given answers, q question) bool {
 	t.Helper()
@@ -29,10 +29,8 @@ func TestAYesIsForExactlyOneQuestion(t *testing.T) {
 		t.Error("the yes got lost")
 	}
 	for _, other := range []question{
-		{"agent/other", asked.Commit, asked.PrivateFiles},
-		{asked.Branch, before, asked.PrivateFiles},
-		{asked.Branch, asked.Commit, []string{}},
-		{asked.Branch, asked.Commit, []string{".env", "notes"}},
+		{"agent/other", asked.Commit},
+		{asked.Branch, before},
 	} {
 		if isYes(t, given, other) {
 			t.Errorf("nobody said yes to %+v", other)
@@ -59,7 +57,7 @@ func TestAnOldYesCountsNoMoreAndGetsCleanedUp(t *testing.T) {
 	if isYes(t, given, asked) {
 		t.Error("it still counts")
 	}
-	noError(t, given.sayYes(question{"agent/other", before, nil}))
+	noError(t, given.sayYes(question{"agent/other", before}))
 	if _, err := os.Stat(note); !os.IsNotExist(err) {
 		t.Errorf("it is still there: %v", err)
 	}

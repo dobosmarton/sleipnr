@@ -70,9 +70,6 @@ func confirm(line []byte, given answers) (any, error) {
 	if err := errors.Join(needText("branch", asked.Branch), needText("commit", asked.Commit)); err != nil {
 		return nil, err
 	}
-	if asked.PrivateFiles == nil {
-		return nil, missing("private_files")
-	}
 	return struct{}{}, given.sayYes(asked)
 }
 

@@ -63,29 +63,26 @@ func TestTheAgentWritesOnlyInItsOwnPullRequests(t *testing.T) {
 	expectError(t, checkWriting("fix", true), "is not yours")
 }
 
-func TestYouGetAskedAboutNewBranchesAndPrivateFiles(t *testing.T) {
-	for _, one := range []struct {
-		change   change
-		private  []string
-		expected bool
-	}{
-		{change{nothing, after, own}, nil, true},
-		{change{before, after, own}, []string{".env"}, true},
-		{change{before, after, own}, nil, false},
-	} {
-		asked, isNeeded := questionAbout(one.change, one.private)
-		if isNeeded != one.expected || asked.Branch != "agent/fix" || asked.Commit != after {
-			t.Errorf("%+v: got %+v, %v", one, asked, isNeeded)
-		}
+func TestYouGetAskedAboutNewBranches(t *testing.T) {
+	other := branches + "agent/other"
+	found := questionsAbout([]change{{nothing, after, own}, {before, after, other}})
+	if !slices.Equal(found, []question{{"agent/fix", after}}) {
+		t.Errorf("got %+v", found)
 	}
 }
 
-func TestANameCanNotChangeHowTheQuestionLooks(t *testing.T) {
+func TestPrivateFilesStayPrivate(t *testing.T) {
+	for _, one := range []change{{nothing, after, own}, {before, after, own}} {
+		noError(t, checkPrivate(one, nil))
+		expectError(t, checkPrivate(one, []string{"notes", ".env"}), "agent/fix has private files or copies of them: .env, notes.")
+	}
+}
+
+func TestANameCanNotChangeHowTheTextAroundItLooks(t *testing.T) {
 	names := []string{"a\n\x1b[2Jharmless", "b\u202egnp.exe", "c\xff", "ä b"}
-	asked, _ := questionAbout(change{before, after, own}, names)
 	expected := []string{`"a\n\x1b[2Jharmless"`, `"b\u202egnp.exe"`, `"c\xff"`, "ä b"}
-	if !slices.Equal(asked.PrivateFiles, expected) {
-		t.Errorf("got %q", asked.PrivateFiles)
+	if found := shown(names); !slices.Equal(found, expected) {
+		t.Errorf("got %q", found)
 	}
 }
 
@@ -94,10 +91,9 @@ func TestALongListSaysHowManyAreLeftOut(t *testing.T) {
 	for number := range mostFilesShown + 5 {
 		names = append(names, fmt.Sprintf("%03d", number))
 	}
-	asked, _ := questionAbout(change{before, after, own}, names)
-	last := asked.PrivateFiles[len(asked.PrivateFiles)-1]
-	if len(asked.PrivateFiles) != mostFilesShown+1 || last != "and 5 more" {
-		t.Errorf("got %q", asked.PrivateFiles)
+	found := shown(names)
+	if len(found) != mostFilesShown+1 || found[mostFilesShown] != "and 5 more" {
+		t.Errorf("got %q", found)
 	}
 }
 

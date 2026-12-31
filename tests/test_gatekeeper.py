@@ -347,7 +347,7 @@ class TestPublicRepository:
             ("copy.csv", "a,b,c"),
         ],
     )
-    def test_a_private_file_needs_another_yes(
+    def test_no_yes_makes_a_private_file_public(
         self, world: World, name: str, contents: str
     ) -> None:
         """By its name, or because it is a copy of one that has another name."""
@@ -358,12 +358,21 @@ class TestPublicRepository:
         (world.root / "work/data").mkdir()
         (world.root / "work/data/prices.csv").write_text("a,b,c")
         before = world.on_github()
-        world.commit(name, contents)
-        second = world.git(*PUSH)
-        assert second.returncode != 0
+        commit = world.commit(name, contents)
+        assert f"private files or copies of them: {name}." in world.git(*PUSH).stderr
+        yes = world.use("confirm_push", {"branch": "agent/fix", "commit": commit})
+        assert yes == (True, "{}")
+        assert world.git(*PUSH).returncode != 0
         assert world.on_github() == before
-        assert world.say_yes(second.stderr)["private_files"] == [name]
+
+    def test_the_agent_can_go_on_without_the_private_file(self, world: World) -> None:
+        world.commit(".env", "KEY=12345")
+        assert "Nothing was pushed yet" not in world.git(*PUSH).stderr
+        world.code.git("reset", "--quiet", "--hard", "HEAD~1")
+        commit = world.commit("a.txt")
+        world.say_yes(world.git(*PUSH).stderr)
         assert world.git(*PUSH).returncode == 0
+        assert world.on_github()[OWN_BRANCH] == commit
 
     def test_a_new_branch_can_not_pass_as_an_old_one(self, world: World) -> None:
         """What a push says about the branch comes from the project, so it can be a lie."""
@@ -394,8 +403,8 @@ class TestPublicRepository:
         world.commit(".env", "KEY=12345")
         world.code.git("rm", "--quiet", ".env")
         world.code.git("commit", "--quiet", "--message", "Remove it")
-        refused = world.git(*PUSH)
-        assert world.say_yes(refused.stderr)["private_files"] == [".env"]
+        assert "private files or copies of them: .env." in world.git(*PUSH).stderr
+        assert OWN_BRANCH not in world.on_github()
 
     def test_a_repository_that_github_says_nothing_about_counts_as_public(
         self, world: World

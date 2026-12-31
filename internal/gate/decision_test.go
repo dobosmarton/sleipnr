@@ -106,10 +106,21 @@ func (p project) isOnGitHub() bool {
 	return there == p.git(p.code, "rev-parse", "HEAD")
 }
 
+// sayYes is for the current commit on the agent's branch.
+func (p project) sayYes() (answers, question) {
+	p.t.Helper()
+	s, err := readSettings(p.settings)
+	noError(p.t, err)
+	given, asked := answersAbout(s, "me/app"), question{"agent/fix", p.git(p.code, "rev-parse", "HEAD")}
+	noError(p.t, given.sayYes(asked))
+	return given, asked
+}
+
 func TestWhatTheAgentMayPush(t *testing.T) {
 	t.Parallel()
 	for name, change := range map[string]func(project){
 		"a new branch": func(p project) { p.commit("a.txt", "new") },
+		"a private file, because this repository is private": func(p project) { p.commit(".env", "KEY=12345") },
 		"more commits": func(p project) {
 			p.switchTo("--create", "agent/fix")
 			p.commit("a.txt", "new")
@@ -215,18 +226,35 @@ func TestTheHookKnowsOnlyTheRepositoriesOfTheProject(t *testing.T) {
 func TestAPublicRepositoryNeedsYourYes(t *testing.T) {
 	t.Parallel()
 	p := newProject(t, false)
-	p.commit(".env", "KEY=12345")
-	expectError(t, p.push(own), `"private_files":[".env"]`)
+	p.commit("a.txt", "new")
+	expectError(t, p.push(own), `"branch":"agent/fix"`)
 	if p.isOnGitHub() {
 		t.Fatal("it arrived without a yes")
 	}
-	s, err := readSettings(p.settings)
-	noError(t, err)
-	given := answersAbout(s, "me/app")
-	asked := question{"agent/fix", p.git(p.code, "rev-parse", "HEAD"), []string{".env"}}
-	noError(t, given.sayYes(asked))
+	given, asked := p.sayYes()
 	noError(t, p.push(own))
 	if !p.isOnGitHub() || isYes(t, given, asked) {
 		t.Error("it didn't arrive, or the yes still counts")
+	}
+}
+
+func TestNoYesMakesAPrivateFilePublic(t *testing.T) {
+	t.Parallel()
+	for name, isKnown := range map[string]bool{"on a new branch": false, "on one that GitHub has": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			p := newProject(t, false)
+			if isKnown {
+				p.switchTo("--create", "agent/fix")
+				p.commit("a.txt", "new")
+				p.publish("agent/fix")
+			}
+			p.commit(".env", "KEY=12345")
+			p.sayYes()
+			expectError(t, p.push(own), "private files or copies of them: .env.")
+			if p.isOnGitHub() {
+				t.Error("it arrived")
+			}
+		})
 	}
 }

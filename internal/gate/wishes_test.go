@@ -22,11 +22,10 @@ func TestWrongDetailsReachNothing(t *testing.T) {
 		wish    protocol.Wish
 		details string
 	}{
-		{protocol.ConfirmPush, `{"branch": "agent/fix", "commit": "abc"}`},
-		{protocol.ConfirmPush, `{"branch": 1, "commit": "abc", "private_files": []}`},
-		{protocol.ConfirmPush, `{"branch": "agent/fix", "Commit": "abc", "private_files": []}`},
-		{protocol.ConfirmPush, `{"branch": "agent/fix", "commit": "yours", "commit": "theirs", "private_files": []}`},
-		{protocol.ConfirmPush, `{"branch": "agent/fix", "commit": "abc", "private_files": null}`},
+		{protocol.ConfirmPush, `{"branch": "agent/fix"}`},
+		{protocol.ConfirmPush, `{"branch": 1, "commit": "abc"}`},
+		{protocol.ConfirmPush, `{"branch": "agent/fix", "Commit": "abc"}`},
+		{protocol.ConfirmPush, `{"branch": "agent/fix", "commit": "yours", "commit": "theirs"}`},
 		{protocol.ReadPullRequest, `{}`},
 		{protocol.ReadPullRequest, `{"number": "7/merge"}`},
 		{protocol.ReadPullRequest, `{"number": -7}`},
@@ -48,6 +47,16 @@ func TestWrongDetailsReachNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(s.State); !os.IsNotExist(err) {
 		t.Errorf("something was saved: %v", err)
+	}
+}
+
+// A conversation keeps the tools that it started with, also after the server got newer ones.
+func TestAYesFromAnOlderToolCounts(t *testing.T) {
+	s := newSettings(t, fakegithub.Start(t).Address)
+	details := `{"branch": "agent/fix", "commit": "` + after + `", "private_files": []}`
+	noError(t, wishFor(t, s, protocol.ConfirmPush, details))
+	if !isYes(t, answersAbout(s, "me/app"), asked) {
+		t.Error("the yes got lost")
 	}
 }
 
