@@ -34,7 +34,7 @@ def test_code_that_does_not_build_is_an_error(
 def test_a_mac_without_go_says_how_to_get_it(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("PATH", str(tmp_path))
     with pytest.raises(BuildError, match="brew install go"):
         build(tmp_path)
 

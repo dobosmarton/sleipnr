@@ -5,8 +5,11 @@ from pathlib import Path
 from time import time
 
 import pytest
+from fakes import only_on_a_mac
 from lib import writers
 from lib.writers import IDLE_SECONDS, QUIET_SECONDS, still_written
+
+pytestmark = only_on_a_mac
 
 QUIET = QUIET_SECONDS + 10
 IDLE = IDLE_SECONDS + 10

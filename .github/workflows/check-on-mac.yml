@@ -1,5 +1,5 @@
-# The wizard and the file sync run on a Mac, so their checks also run on one. Not for every push,
-# because a push would then wait for a free Mac, and fail if GitHub has none.
+# The wizard and the file sync run on a Mac, so their checks also run on one, and none is left
+# out. Not for every push, because it would wait for a free Mac, and fail if GitHub has none.
 name: check on a Mac
 
 on:

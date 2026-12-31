@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -14,6 +15,7 @@ from pathlib import Path
 from threading import Thread
 from urllib.parse import parse_qs
 
+import pytest
 from lib.aws import AwsError
 from lib.common import read_config
 from lib.devices import Device, Tailnet
@@ -25,6 +27,8 @@ INFRA = Path(__file__).parent.parent / "infra"
 EXAMPLE = INFRA / "server.example.json"
 DEV1 = read_config(Server, EXAMPLE)
 LINK = "https://login.tailscale.com/a/abc123"
+# For the few tests that ask macOS itself. GitHub runs them once a week: see check-on-mac.yml.
+only_on_a_mac = pytest.mark.skipif(sys.platform != "darwin", reason="asks macOS itself")
 
 
 def shell_function(script: str, name: str) -> str:

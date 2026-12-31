@@ -12,7 +12,7 @@ from time import time
 from typing import Final
 
 import pytest
-from fakes import DEV1, INFRA
+from fakes import DEV1, INFRA, only_on_a_mac
 from lib import transfer
 from lib.comparison import Result, describe
 from lib.config_files import ConfigFiles
@@ -427,6 +427,7 @@ class TestCopies:
         assert copies.server.read("base.db") == "monday"
         assert copies.server.read("tables/a") == "a 1"
 
+    @only_on_a_mac
     def test_it_waits_until_the_program_has_finished(self, copies: Pair) -> None:
         path = copies.mac.root / "base.db"
         path.write_text("half of tuesday")

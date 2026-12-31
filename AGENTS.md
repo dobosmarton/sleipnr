@@ -56,7 +56,7 @@ Sleipnr is moving from Python to Go, one part at a time, and the gatekeeper come
 
 The Go code uses nothing but Go's own library, because it holds keys: ask before you add a package. `.golangci.yml` has the rules for it, also which part may use which. If a rule is wrong in one place, say why behind `//nolint:NAME //`.
 
-After a change, run `./check`. It runs every check of both languages at the same time. GitHub runs the same for every push, but on Linux, and on a Mac only once a week. So run it on a Mac before you push: the wizard runs there. `./check fix` formats the code first. New versions of the Go check tools come with `go get -tool -modfile=tools/NAME/go.mod PACKAGE@latest`.
+After a change, run `./check`. It runs every check of both languages at the same time. GitHub runs the same for every push, but on Linux, without the few tests marked `only_on_a_mac`. On a Mac it runs only once a week. So run it on a Mac before you push: the wizard runs there. `./check fix` formats the code first. New versions of the Go check tools come with `go get -tool -modfile=tools/NAME/go.mod PACKAGE@latest`.
 
 Tests never reach Tailscale, AWS, GitHub or the Keychain. `tests/conftest.py` shuts out the sign-ins on this Mac, so never go around it.
 

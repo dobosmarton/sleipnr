@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # On the same kind of computer as a server. The Python tests replace Apple's own programs, so
-  # they run here too. GitHub often has no free Mac for a long time: see check-on-mac.yml.
+  # On the same kind of computer as a server. A few Python tests ask macOS itself, and are left
+  # out here: check-on-mac.yml runs them.
   check:
     name: ${{ matrix.language }}
     strategy:
