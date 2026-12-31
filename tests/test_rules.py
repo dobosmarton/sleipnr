@@ -37,6 +37,13 @@ def test_everything_else_is_not(ref: str) -> None:
     assert refused_by_name(Change(OLD, NEW, ref))
 
 
+def test_a_name_can_not_hide_anything() -> None:
+    for name in ("a\u202eb", "a\u00a0b", "a\udcffb"):
+        reason = refused_by_name(Change(NOTHING, NEW, f"{OWN}{name}"))
+        assert reason
+        assert reason.isprintable()
+
+
 def test_nothing_gets_deleted() -> None:
     assert refused_by_name(Change(OLD, NOTHING, OWN))
 
@@ -44,9 +51,9 @@ def test_nothing_gets_deleted() -> None:
 def test_only_the_workflows_themselves_are_out_of_bounds() -> None:
     change = Change(OLD, NEW, OWN)
     near = ["docs/.github/workflows/a.yml", ".github/dependabot.yml"]
-    assert refused_by_contents(change, near, rewrites=False) is None
-    inside = [".github/workflows/a.yml"]
-    assert refused_by_contents(change, inside, rewrites=False)
+    assert refused_by_contents(change, near, rewrites=False, merges_many=False) is None
+    for inside in (".github/workflows/a.yml", ".github/workflows", ".github"):
+        assert refused_by_contents(change, [inside], rewrites=False, merges_many=False)
 
 
 def test_pull_requests_come_from_the_agents_own_branches() -> None:

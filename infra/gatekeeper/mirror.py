@@ -27,8 +27,12 @@ ALONE: Final = {
 }
 # Git's own words.
 KEY_REFUSED: Final = "Authentication failed"
-# Git likes to clean up in the background, but everything here ends with the connection.
-CLEAN_UP_NOW: Final = ("-c", "maintenance.autoDetach=false")
+ALWAYS: Final = (
+    # Git likes to clean up in the background, but everything here ends with the connection.
+    *("-c", "maintenance.autoDetach=false"),
+    # Others wait for the same copy, so give up if nothing at all arrives for two minutes.
+    *("-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=120"),
+)
 # While Git checks a push, no branch of this copy may change. A program that Git starts for a
 # repository on the same computer would take that for its own rule.
 ONLY_ABOUT_THIS_COPY: Final = "GIT_QUARANTINE_PATH"
@@ -88,14 +92,25 @@ class Mirror:
         lost = self._git("rev-list", "--max-count=1", change.old, f"^{change.new}")
         return bool(lost)
 
+    def merges_many(self, change: Change) -> bool:
+        """Whether one of the new commits brings together more than two others."""
+        many = ("--min-parents=3", "--max-count=1")
+        return bool(self._git("rev-list", *many, *_only_new(change)))
+
     def paths_in(self, change: Change) -> frozenset[str]:
         """Every file that one of the new commits adds, changes or deletes.
 
-        Of a merge, only what it changes itself: the rest was checked, or is on GitHub.
+        Of a merge, only what it changes itself: the rest was checked, or is on GitHub. It
+        takes two looks at a merge. The first finds what differs from both sides. The second
+        finds where the merge took the wrong side, such as an old file in place of the newer
+        one.
         """
-        shown = ("--format=", "--name-only", "--no-renames", "--diff-merges=combined")
-        names = self._git("log", "-z", *shown, *_only_new(change))
-        return frozenset(name for name in names.split("\0") if name)
+        shown = ("--format=", "--name-only", "--no-renames")
+        looks = (("--diff-merges=combined",), ("--diff-merges=remerge", "--merges"))
+        names = [
+            self._git("log", "-z", *shown, *look, *_only_new(change)) for look in looks
+        ]
+        return frozenset(name for name in "\0".join(names).split("\0") if name)
 
     def new_files(self, change: Change) -> list[NewFile]:
         objects = self._git("rev-list", "--objects", *_only_new(change))
@@ -125,7 +140,7 @@ class Mirror:
         environment = {**os.environ, **ALONE, **self._sign_in}
         environment.pop(ONLY_ABOUT_THIS_COPY, None)
         done = subprocess.run(
-            ["git", *CLEAN_UP_NOW, *arguments],
+            ["git", *ALWAYS, *arguments],
             cwd=self.folder,
             env=environment,
             input=stdin,

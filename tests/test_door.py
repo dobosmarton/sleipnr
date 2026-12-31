@@ -1,25 +1,24 @@
 """Offline tests of the project's side. The rest of it is tested in test_gatekeeper.py."""
 
 import os
-import sys
+import subprocess
+from pathlib import Path
 
-import pytest
-from gatekeeper.door import main
-
-
-class LeftError(Exception):
-    """Git took over."""
+from fakes import INFRA, GatePrograms
 
 
 def test_git_reads_a_repository_that_only_starts_the_same(
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, programs: GatePrograms
 ) -> None:
-    def leave(_program: str, command: list[str]) -> None:
-        raise LeftError(*command)
-
-    monkeypatch.setattr(os, "execvp", leave)
-    monkeypatch.setattr(sys, "argv", ["door", "origin", "me/app:-two.git"])
-    with pytest.raises(LeftError) as left:
-        main()
-    address = "https://github.com/me/app-two.git"
-    assert left.value.args == ("git", "remote-https", "origin", address)
+    git = tmp_path / "git"
+    git.write_text('#!/bin/sh\necho "$@"\n')
+    git.chmod(0o755)
+    done = subprocess.run(
+        [*programs.door, "origin", "me/app:-two.git"],
+        cwd=INFRA,
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert done.stdout == "remote-https origin https://github.com/me/app-two.git\n"

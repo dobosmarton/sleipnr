@@ -59,9 +59,12 @@ class Push:
     def _refused_by_contents(self, change: Change) -> str | None:
         if not self._mirror.agrees_about(change):
             return f"{change.branch} changed on GitHub in the meantime. Push again."
-        paths = self._mirror.paths_in(change)
-        rewrites = self._mirror.rewrites(change)
-        return refused_by_contents(change, paths, rewrites=rewrites)
+        return refused_by_contents(
+            change,
+            self._mirror.paths_in(change),
+            rewrites=self._mirror.rewrites(change),
+            merges_many=self._mirror.merges_many(change),
+        )
 
     def _questions(self) -> list[Question]:
         if not is_public(GitHubApi(self._settings, self._repository)):
@@ -98,9 +101,15 @@ def _how_to_ask(repository: str, questions: Sequence[Question]) -> str:
     )
 
 
+def _read_change(line: str) -> Change:
+    # Not a plain split(), because a name can contain other kinds of spaces.
+    old, new, ref = line.removesuffix("\n").split(" ", 2)
+    return Change(old, new, ref)
+
+
 def main() -> int:
-    changes = [Change(*line.split()) for line in sys.stdin]
     try:
+        changes = [_read_change(line) for line in sys.stdin]
         settings = read_settings(Path(os.environ[SETTINGS]))
         Push(settings, os.environ[REPOSITORY], changes).let_through()
     except (GateError, OSError, ValueError) as problem:

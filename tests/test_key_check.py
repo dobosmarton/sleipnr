@@ -2,12 +2,18 @@
 
 import json
 import subprocess
-import sys
 from base64 import b64encode
 from pathlib import Path
 
 import pytest
-from fakes import INFRA, Answer, FakeApi, gate_settings, open_repository
+from fakes import (
+    INFRA,
+    Answer,
+    FakeApi,
+    GatePrograms,
+    gate_settings,
+    open_repository,
+)
 from gatekeeper.key_check import (
     GitHub,
     KeyCheck,
@@ -127,7 +133,9 @@ class TestAsAProgram:
     """The way look_at_keys.sh starts it on the server."""
 
     @staticmethod
-    def run(root: Path, api: str) -> subprocess.CompletedProcess[str]:
+    def run(
+        programs: GatePrograms, root: Path, api: str
+    ) -> subprocess.CompletedProcess[str]:
         listed = root / "repositories.json"
         listed.write_text(json.dumps({"me/app": "app"}))
         (root / "me@app").write_text(f"{KEY}\n")
@@ -136,9 +144,8 @@ class TestAsAProgram:
             **{"github": api, "api": api, "repositories": str(listed)},
         }
         (root / "settings.json").write_text(json.dumps(settings))
-        program = ["-sP", "-m", "gatekeeper.key_check", "p1"]
         return subprocess.run(
-            [sys.executable, *program, root / "settings.json"],
+            [*programs.saved_keys, "p1", str(root / "settings.json")],
             capture_output=True,
             text=True,
             check=False,
@@ -146,17 +153,17 @@ class TestAsAProgram:
         )
 
     def test_the_wizard_understands_what_it_prints(
-        self, tmp_path: Path, api: FakeApi
+        self, tmp_path: Path, api: FakeApi, programs: GatePrograms
     ) -> None:
         open_repository(api, "me/app")
-        done = self.run(tmp_path, api.address)
+        done = self.run(programs, tmp_path, api.address)
         found = parse(SavedKey, done.stdout)
         assert (found.project, found.repository, found.login) == ("p1", "me/app", "me")
 
     def test_a_reason_is_all_that_it_says_if_it_cannot_look(
-        self, tmp_path: Path
+        self, tmp_path: Path, programs: GatePrograms
     ) -> None:
-        done = self.run(tmp_path, "http://127.0.0.1:1")
+        done = self.run(programs, tmp_path, "http://127.0.0.1:1")
         assert done.returncode == 1
         assert done.stderr.startswith("GitHub gives no proper answer: ")
         assert done.stderr.count("\n") == 1

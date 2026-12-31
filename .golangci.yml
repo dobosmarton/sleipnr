@@ -1,0 +1,76 @@
+# The rules for all Go code. ./check runs them, and ./check fix solves what it can.
+version: "2"
+
+linters:
+  # The standard set finds ignored errors, unused code and common mistakes. These come on top:
+  enable:
+    # Mistakes
+    - bodyclose # an answer from the web that stays open
+    - contextcheck
+    - errorlint # an error that is compared in a way that misses wrapped ones
+    - nilerr # an error that is found, and then left out
+    - noctx # a request or a program that can't be stopped
+    - unparam
+    - wastedassign
+    # Security
+    - depguard
+    - gosec
+    # Easy to read, and up to date
+    - errname
+    - gocognit
+    - gocritic
+    - misspell
+    - modernize
+    - nolintlint
+    - revive
+    - thelper # a helper of a test that hides which line failed
+    - unconvert
+    - usestdlibvars
+  settings:
+    depguard:
+      rules:
+        # It holds keys, so nobody else's code comes in without a decision.
+        only-gos-own-library:
+          list-mode: strict
+          allow:
+            - $gostd
+            - github.com/dobosmarton/sleipnr
+          deny:
+            - pkg: encoding/json$
+              desc: It takes "Commit" for "commit". Use encoding/json/v2.
+        # The project's side has no rights, so it doesn't know the code that has them.
+        door-knows-no-gate:
+          files:
+            - "**/internal/door/*.go"
+          deny:
+            - pkg: github.com/dobosmarton/sleipnr/internal/gate
+              desc: The door only talks to the gate, with internal/protocol.
+            - pkg: github.com/dobosmarton/sleipnr/internal/github
+              desc: Only the gate may talk to GitHub.
+    gocognit:
+      min-complexity: 15
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment # saves a few bytes, and costs an order that makes sense
+        - shadow # "if err := …" is how Go is written
+    gosec:
+      excludes:
+        - G304 # to open the files that the settings name is what it is for
+    nolintlint:
+      require-explanation: true
+      require-specific: true
+  exclusions:
+    rules:
+      # Tests write made-up keys and open what they made themselves.
+      - path: _test\.go
+        linters: [gosec, noctx]
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/dobosmarton/sleipnr

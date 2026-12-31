@@ -41,8 +41,10 @@ __pycache__/
 .coverage.*
 htmlcov/
 
-# Rust. Commit Cargo.lock.
-target/
+# Go. The program itself is built where it is needed.
+/sleipnr-server
+*.test
+*.out
 
 # Coding agents: personal settings only. Shared ones are committed.
 .claude/settings.local.json

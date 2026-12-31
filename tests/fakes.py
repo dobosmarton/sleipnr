@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -458,6 +459,41 @@ class FakeApi:
 
     def written(self) -> list[Asked]:
         return [one for one in self.asked if one.method != "GET"]
+
+
+@dataclass(frozen=True, slots=True)
+class GatePrograms:
+    """How a server starts the parts of the gatekeeper. There are two versions of it, and the
+    same tests check both: today's in Python, and the one in Go that will replace it.
+    """
+
+    gate: tuple[str, ...]
+    check_push: tuple[str, ...]
+    door: tuple[str, ...]
+    tools: tuple[str, ...]
+    saved_keys: tuple[str, ...]
+
+    @classmethod
+    def in_python(cls) -> "GatePrograms":
+        python = (sys.executable, "-m")
+        check_push = "import sys; from gatekeeper.push import main; sys.exit(main())"
+        return cls(
+            gate=(*python, "gatekeeper.gate"),
+            check_push=(sys.executable, "-c", check_push),
+            door=(*python, "gatekeeper.door"),
+            tools=(*python, "gatekeeper.mcp"),
+            saved_keys=(sys.executable, "-sP", "-m", "gatekeeper.key_check"),
+        )
+
+    @classmethod
+    def in_go(cls, program: Path) -> "GatePrograms":
+        return cls(
+            gate=(str(program), "gate"),
+            check_push=(str(program), "check-push"),
+            door=(str(program), "git-remote"),
+            tools=(str(program), "agent-tools"),
+            saved_keys=(str(program), "saved-keys"),
+        )
 
 
 def open_repository(api: FakeApi, repository: str, login: str = "me") -> None:

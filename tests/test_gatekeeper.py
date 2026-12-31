@@ -3,31 +3,26 @@
 import json
 import os
 import re
+import shlex
 import socket
 import subprocess
-import sys
 import tempfile
-from collections.abc import Generator
+from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
 
 import pytest
-from fakes import INFRA, FakeApi, Repository
+from fakes import INFRA, FakeApi, GatePrograms, Repository
 from gatekeeper.addresses import rules_for
 from gatekeeper.door import PLACE
-from gatekeeper.messages import GateError, Wish
-from gatekeeper.mirror import open_mirror
-from gatekeeper.push import Push
-from gatekeeper.rules import Change
-from gatekeeper.settings import read_settings
+from gatekeeper.messages import Wish
+from gatekeeper.push import REPOSITORY, SETTINGS
 from lib.json_shapes import as_object, look_up
 
 APP = "https://github.com/me/app.git"
 OWN_BRANCH = "refs/heads/agent/fix"
 PUSH = ("push", "origin", "HEAD:agent/fix")
-# What systemd does on the server: one program for each connection.
-GATE = [sys.executable, "-m", "gatekeeper.gate"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +30,7 @@ class World:
     root: Path
     socket: Path
     api: FakeApi
+    programs: GatePrograms
 
     @property
     def github(self) -> Path:
@@ -81,7 +77,7 @@ class World:
         call = {"name": tool, "arguments": {"repository": "me/app", **details}}
         message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call}
         done = subprocess.run(
-            [sys.executable, "-m", "gatekeeper.mcp"],
+            self.programs.tools,
             cwd=INFRA,
             env={**os.environ, PLACE: str(self.socket)},
             input=json.dumps(message) + "\n",
@@ -105,30 +101,29 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path: Path, api: FakeApi) -> Generator[World]:
+def world(tmp_path: Path, api: FakeApi, programs: GatePrograms) -> Generator[World]:
     """A project whose repository is on GitHub, with one commit on main."""
     # The address of a socket can't be as long as tmp_path.
     with tempfile.TemporaryDirectory() as short, socket.socket(socket.AF_UNIX) as gate:
-        world = World(tmp_path, Path(short) / "gate", api)
+        world = World(tmp_path, Path(short) / "gate", api, programs)
         code = Repository.create(world.code.folder)
         world.github.parent.mkdir(parents=True)
         code.git("clone", "--quiet", "--bare", ".", str(world.github))
         code.git("remote", "add", "origin", APP)
         (tmp_path / "rules").write_text(rules_for(["me/app"]))
         world.become(private=False)
-        write_helper(tmp_path / "bin/git-remote-sleipnr")
+        write_helper(tmp_path / "bin/git-remote-sleipnr", programs.door)
         gate.bind(str(world.socket))
         gate.listen()
         settings = write_settings(tmp_path, api.address)
-        Thread(target=answer_all, args=(gate, settings), daemon=True).start()
+        answer = (gate, [*programs.gate, str(settings)])
+        Thread(target=answer_all, args=answer, daemon=True).start()
         yield world
 
 
-def write_helper(path: Path) -> None:
+def write_helper(path: Path, door: Sequence[str]) -> None:
     path.parent.mkdir()
-    path.write_text(
-        f'#!/bin/sh\nPYTHONPATH={INFRA} exec {sys.executable} -m gatekeeper.door "$@"\n'
-    )
+    path.write_text(f'#!/bin/sh\nPYTHONPATH={INFRA} exec {shlex.join(door)} "$@"\n')
     path.chmod(0o755)
 
 
@@ -152,7 +147,8 @@ def write_settings(root: Path, api: str) -> Path:
     return root / "settings.json"
 
 
-def answer_all(gate: socket.socket, settings: Path) -> None:
+def answer_all(gate: socket.socket, program: Sequence[str]) -> None:
+    """What systemd does on the server: one program for each connection."""
     while True:
         try:
             connection, _ = gate.accept()
@@ -160,7 +156,7 @@ def answer_all(gate: socket.socket, settings: Path) -> None:
             return  # the test is over
         with connection:
             subprocess.run(
-                [*GATE, str(settings)],
+                program,
                 cwd=INFRA,
                 stdin=connection.fileno(),
                 stdout=connection.fileno(),
@@ -245,6 +241,55 @@ class TestPrivateRepository:
         done = world.git(*PUSH)
         assert "Only a person changes what GitHub runs" in done.stderr
 
+    def test_a_merge_can_not_bring_back_what_github_ran_before(
+        self, world: World
+    ) -> None:
+        """The file is then the same as on one of the two sides, so it looks unchanged."""
+        world.commit(".github/workflows/test.yml", "old")
+        world.code.git("branch", "older")
+        world.commit(".github/workflows/test.yml", "safe")
+        world.code.git("push", "--quiet", str(world.github), "main", "older")
+        world.code.git("switch", "--quiet", "--create", "agent/fix")
+        world.commit("a.txt")
+        world.code.git("switch", "--quiet", "older")
+        world.commit("b.txt")
+        world.code.git("switch", "--quiet", "agent/fix")
+        world.code.git("merge", "--quiet", "--no-commit", "older")
+        world.commit(".github/workflows/test.yml", "old")
+        world.code.git("rev-parse", "--verify", "HEAD^2")  # it is a merge
+        done = world.git("push", "origin", "agent/fix")
+        assert "Only a person changes what GitHub runs" in done.stderr
+        assert OWN_BRANCH not in world.on_github()
+
+    def test_a_merge_of_many_branches_is_refused(self, world: World) -> None:
+        for name in ("one", "two"):
+            world.code.git("switch", "--quiet", "--create", name, "main")
+            world.commit(f"{name}.txt")
+        world.code.git("switch", "--quiet", "--create", "agent/fix", "main")
+        world.commit("a.txt")
+        world.code.git("merge", "--quiet", "--no-edit", "one", "two")
+        done = world.git("push", "origin", "agent/fix")
+        assert "Merge them one at a time" in done.stderr
+        assert OWN_BRANCH not in world.on_github()
+
+    @pytest.mark.parametrize("name", [".github", ".github/workflows"])
+    def test_a_link_can_not_stand_in_for_what_github_runs(
+        self, world: World, name: str
+    ) -> None:
+        link = world.code.folder / name
+        link.parent.mkdir(exist_ok=True)
+        link.symlink_to("elsewhere")
+        world.code.git("add", name)
+        world.code.git("commit", "--quiet", "--message", "Link")
+        done = world.git(*PUSH)
+        assert "Only a person changes what GitHub runs" in done.stderr
+
+    def test_a_branch_can_not_have_a_name_that_deceives_you(self, world: World) -> None:
+        world.commit("a.txt")
+        done = world.git("push", "origin", "HEAD:refs/heads/agent/a\u202eb")
+        assert "characters that can't be shown" in done.stderr
+        assert len(world.on_github()) == 1
+
     def test_a_copy_without_the_history_can_push(self, world: World) -> None:
         assert world.git("fetch", "--depth=1", "origin", "main").returncode == 0
         world.code.git("reset", "--quiet", "--hard", "FETCH_HEAD")
@@ -318,12 +363,26 @@ class TestPublicRepository:
 
     def test_a_new_branch_can_not_pass_as_an_old_one(self, world: World) -> None:
         """What a push says about the branch comes from the project, so it can be a lie."""
-        settings = read_settings(world.root / "settings.json")
-        open_mirror(settings, "me/app").refresh()
+        assert (
+            world.git("fetch", "origin").returncode == 0
+        )  # fills the gatekeeper's copy
         main = world.on_github()["refs/heads/main"]
-        lie = Change(old=main, new=main, ref=OWN_BRANCH)
-        with pytest.raises(GateError, match="changed on GitHub in the meantime"):
-            Push(settings, "me/app", [lie]).let_through()
+        lie = f"{main} {main} {OWN_BRANCH}\n"
+        about = {
+            SETTINGS: str(world.root / "settings.json"),
+            REPOSITORY: "me/app",
+        }
+        done = subprocess.run(
+            world.programs.check_push,
+            cwd=INFRA,
+            env={**os.environ, **about},
+            input=lie,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert done.returncode != 0
+        assert "changed on GitHub in the meantime" in done.stderr
         assert OWN_BRANCH not in world.on_github()
 
     def test_a_private_file_is_found_although_a_later_commit_deletes_it(
@@ -395,7 +454,7 @@ def test_a_project_that_hangs_up_early_leaves_a_short_message(world: World) -> N
         with project:
             project.sendall(b'{"do": "git-upload-pack", "repository": "me/other"}\n')
         done = subprocess.run(
-            [*GATE, str(world.root / "settings.json")],
+            [*world.programs.gate, str(world.root / "settings.json")],
             cwd=INFRA,
             stdin=gate.fileno(),
             stdout=gate.fileno(),

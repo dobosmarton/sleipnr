@@ -10,7 +10,7 @@ from typing import Final
 BRANCHES: Final = "refs/heads/"
 OF_THE_AGENT: Final = "agent/"
 # GitHub runs what is in here, with rights that the agent doesn't have.
-WORKFLOWS: Final = ".github/workflows/"
+WORKFLOWS: Final = ".github/workflows"
 # You have to be able to read the question on a phone.
 MOST_FILES_SHOWN: Final = 20
 
@@ -47,6 +47,11 @@ class Question:
 
 def refused_by_name(change: Change) -> str | None:
     """The reason, if this can't be pushed whatever is in it."""
+    if not change.ref.isprintable():
+        return (
+            "The name of this branch has characters that can't be shown: "
+            f"{change.ref!a}. Use another one."
+        )
     if not change.ref.startswith(BRANCHES + OF_THE_AGENT):
         return (
             f"{change.ref} is not yours. Push to a branch that starts with "
@@ -58,7 +63,7 @@ def refused_by_name(change: Change) -> str | None:
 
 
 def refused_by_contents(
-    change: Change, paths: Iterable[str], *, rewrites: bool
+    change: Change, paths: Iterable[str], *, rewrites: bool, merges_many: bool
 ) -> str | None:
     """The reason, if this can't be pushed because of what is in it."""
     if rewrites:
@@ -66,9 +71,20 @@ def refused_by_contents(
             f"{change.branch} has other commits on GitHub, and they stay. Merge them, or "
             "push to a new branch."
         )
-    if workflows := sorted(path for path in paths if path.startswith(WORKFLOWS)):
+    if merges_many:
+        # Git can't say what such a merge changes itself.
+        return (
+            f"{change.branch} has a merge of more than two branches. Merge them one at a "
+            "time."
+        )
+    if workflows := sorted(filter(_is_run_by_github, paths)):
         return f"Only a person changes what GitHub runs: {', '.join(workflows)}."
     return None
+
+
+def _is_run_by_github(path: str) -> bool:
+    """Also a link that stands in for one of the two folders."""
+    return path in (".github", WORKFLOWS) or path.startswith(f"{WORKFLOWS}/")
 
 
 def refused_to_open(branch: str) -> str | None:

@@ -62,7 +62,7 @@ Known gaps between projects of the same client:
 - Whoever gains full control of the server reaches every project on it.
 - Every program in a project's account can read that project's agent token, and the keys you share with it.
 
-There are no backups yet, so push your work.
+AWS can copy the server's disk every night, and keeps the last 7 copies. The wizard asks whether you want that. Still, push your work.
 
 ## Use it
 
@@ -88,13 +88,15 @@ This walks you through everything, one step at a time, and does most of it itsel
 
 ## Work on the code
 
-You need [uv](https://docs.astral.sh/uv/). It installs everything else.
+You need [uv](https://docs.astral.sh/uv/) and [Go](https://go.dev/doc/install). They get everything else.
+
+Sleipnr is moving from Python to Go, one part at a time. The gatekeeper comes first. Until its Go version is tested on a server, every server runs the one in Python, and `tests/test_gatekeeper.py` checks both.
 
 ```bash
-uv sync
-uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh && uv run pytest
+./check        # every check, all at the same time
+./check fix    # formats the code, and solves what is easy to solve
 ```
 
-The tests run offline. They never reach AWS, Tailscale or a server.
+The tests run offline. They never reach AWS, Tailscale or a server. Only the search for known security holes in Go asks the internet.
 
 This repository is public. Real names, addresses and account numbers belong in `private/`, which git ignores. The project rules are in [`AGENTS.md`](AGENTS.md).

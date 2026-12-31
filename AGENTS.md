@@ -50,11 +50,13 @@ Access rules and device approval live in `infra/tailnet.py`, with real addresses
 
 In `infra/`, `wizard.py`, `server.py`, `tailnet.py`, `wake.py` and `files.py` are the commands, and none imports another. `steps/` holds the wizard's steps, and `lib/` what all commands share, one job per file. `aws/` holds what AWS gets, and `scripts/` what runs on the server. `gatekeeper/` stands between a project and GitHub. It and the files that `LIB_FOR_SERVER` in `lib/servers.py` names also run on the server, so they need nothing but Python itself. Each has its own test file, and what tests share is in `tests/fakes.py`.
 
-Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
+Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside.
 
-```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh && uv run pytest
-```
+Sleipnr is moving from Python to Go, one part at a time, and the gatekeeper comes first. `cmd/sleipnr-server` is the only program so far: everything that will run on a server. `internal/gate` runs outside the project's account and decides, `internal/door` runs inside it and has no rights, and `internal/github` and `internal/protocol` serve them. Servers still run `infra/gatekeeper/`, so change a rule in both versions. `tests/test_gatekeeper.py` starts each of them as a server does, and has to pass for both.
+
+The Go code uses nothing but Go's own library, because it holds keys: ask before you add a package. `.golangci.yml` has the rules for it, also which part may use which. If a rule is wrong in one place, say why behind `//nolint:NAME //`.
+
+After a change, run `./check`. It runs every check of both languages at the same time, and GitHub runs the same for every push. `./check fix` formats the code first. New versions of the Go check tools come with `go get -tool -modfile=tools/NAME/go.mod PACKAGE@latest`.
 
 Tests never reach Tailscale, AWS, GitHub or the Keychain. `tests/conftest.py` shuts out the sign-ins on this Mac, so never go around it.
 
