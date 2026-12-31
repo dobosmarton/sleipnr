@@ -6,8 +6,10 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fakes import INFRA
+from fakes import INFRA, shell_function
 from gatekeeper.settings import read_settings
+from lib import server_program
+from lib.servers import RECEIVE_PROGRAM, SETUP_FOLDER
 
 SETUP = (INFRA / "scripts/setup.sh").read_text()
 
@@ -23,6 +25,54 @@ def written_to(place: str) -> list[str]:
 
 
 GATEKEEPER = written_to("/etc/systemd/system/$unit@.service")
+
+
+def test_the_program_arrives_in_the_folder_of_the_setup(tmp_path: Path) -> None:
+    folder = tmp_path / "setup"
+    receive = RECEIVE_PROGRAM.replace(SETUP_FOLDER, str(folder))
+    subprocess.run(["sh", "-euc", receive], input=b"the program", check=True)
+    assert (folder / server_program.NAME).read_bytes() == b"the program"
+    assert folder.stat().st_mode & 0o777 == 0o700
+
+
+def test_the_setup_takes_the_program_from_there() -> None:
+    assert f"\n  work={SETUP_FOLDER}\n" in SETUP
+    install = shell_function(SETUP, "install_program")
+    assert f'install -m 0755 "$work/{server_program.NAME}" ' in install
+
+
+def test_the_first_and_every_later_program_is_installed(tmp_path: Path) -> None:
+    """A new server doesn't have the folder yet."""
+    work, library = tmp_path / "work", tmp_path / "library"
+    work.mkdir()
+    place = library / "sleipnr-server"
+    folders = f"library={library} work={work} program={place}"
+    install = shell_function(SETUP, "install_program")
+    script = f"set -eu\n{folders}\n{install}\ninstall_program"
+    for version in ("first", "second"):
+        (work / place.name).write_text(version)
+        subprocess.run(["bash", "-c", script], check=True)
+        assert [file.name for file in library.iterdir()] == [place.name]
+        assert place.read_text() == version
+        assert place.stat().st_mode & 0o777 == 0o755
+
+
+def test_the_program_knows_every_part_that_a_script_starts(go_program: Path) -> None:
+    """A part with another name would only fail on the server."""
+    (place,) = re.findall(r"^program=\$library/(\S+)$", SETUP, re.MULTILINE)
+    (library,) = re.findall(r"^library=(\S+)$", SETUP, re.MULTILINE)
+    others = "".join(
+        (INFRA / "scripts" / name).read_text()
+        for name in ("github.sh", "look_at_keys.sh")
+    )
+    started = {
+        *re.findall(r"^ExecStart=\$program (\S+)", SETUP, re.MULTILINE),
+        *re.findall(r"^  add_command \S+ (\S+)$", SETUP, re.MULTILINE),
+        *re.findall(rf"^ +{re.escape(f'{library}/{place}')} (\S+)", others, re.M),
+    }
+    assert started == {"gate", "git-remote", "agent-tools", "git-rules", "saved-keys"}
+    usage = subprocess.run([go_program], capture_output=True, text=True, check=False)
+    assert started <= set(re.findall(r"^  (\S+)", usage.stderr, re.MULTILINE))
 
 
 def test_every_rule_for_dbus_names_an_interface() -> None:
@@ -178,9 +228,15 @@ def test_the_gatekeeper_has_no_way_around_the_list() -> None:
     assert "CapabilityBoundingSet=CAP_DAC_READ_SEARCH" in GATEKEEPER
 
 
-def test_the_gatekeeper_understands_its_settings(tmp_path: Path) -> None:
+def test_the_gatekeeper_understands_its_settings(
+    tmp_path: Path, go_program: Path
+) -> None:
+    """Nobody has named a repository yet, so there is no key to look at."""
     file = tmp_path / "settings.json"
     file.write_text("\n".join(written_to("$settings/settings.json")))
     settings = read_settings(file)
     assert settings.github == "https://github.com"
     assert settings.repositories == {}
+    look = [str(go_program), "saved-keys", "p1", str(file)]
+    done = subprocess.run(look, capture_output=True, text=True, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")

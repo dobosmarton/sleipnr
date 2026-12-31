@@ -90,7 +90,7 @@ This walks you through everything, one step at a time, and does most of it itsel
 
 You need [uv](https://docs.astral.sh/uv/) and [Go](https://go.dev/doc/install). They get everything else.
 
-Sleipnr is moving from Python to Go, one part at a time. The gatekeeper comes first. Until its Go version is tested on a server, every server runs the one in Python, and `tests/test_gatekeeper.py` checks both.
+Sleipnr is moving from Python to Go, one part at a time. The gatekeeper came first: `./sleipnr setup` builds it on your Mac and sends it to the server.
 
 ```bash
 ./check        # every check, all at the same time

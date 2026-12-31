@@ -147,6 +147,11 @@ gatekeeper_refuses_others() {
   answer=$(inside "$1" git ls-remote sleipnr::sleipnr/example:.git 2>&1)
   grep -q "This project doesn't use sleipnr/example" <<< "$answer"
 }
+# What keeps a gatekeeper away from this server and the tailnet. A Linux that can't do it says nothing.
+can_close_the_network() {
+  local try=(systemd-run --quiet --collect --wait --pipe)
+  "${try[@]}" "${INTERNET[@]}" && ! "${try[@]}" --property=IPAddressDeny=any "${INTERNET[@]}"
+}
 hides_from_project() { [ -d "$2" ] && refused "$1" ls "$2"; }
 only_project_may_ask() { as "$1" test -w "$2" && refused "$3" test -w "$2"; }
 repositories_of() {
@@ -236,6 +241,7 @@ main() {
   check "the server has no AWS credentials" no_aws_credentials
   check "the server can't reach the Mac" cannot_reach "$mac" 22
   check "no project reaches the server's own ports" opens_only_at_home server "$@"
+  check "the gatekeepers' network can be closed" can_close_the_network
 
   for package in rex claude-code; do
     check "$package is installed" installed "$package"

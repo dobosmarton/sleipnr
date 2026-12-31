@@ -30,7 +30,7 @@ class KeyStoreError(InfraError):
 
 
 class SavedKey(BaseModel):
-    """What key_check.py on the server says about one repository of a project."""
+    """What the program on the server says about one repository of a project."""
 
     model_config = ConfigDict(frozen=True)
 

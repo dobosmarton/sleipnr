@@ -2,11 +2,14 @@
 
 import hashlib
 import shlex
+import tempfile
 from collections.abc import Callable
+from pathlib import Path
 from typing import Final
 
 from pydantic import BaseModel, Field
 
+from lib import server_program
 from lib.aws import (
     ResourceChange,
     RunAws,
@@ -43,7 +46,7 @@ from lib.devices import (
 from lib.door_test import possible_misuse
 from lib.progress import working
 from lib.project_sync import shared_list
-from lib.remote import ADMIN, open_terminal, run_on_server
+from lib.remote import ADMIN, open_terminal, run_on_server, send_to_server
 from lib.server_config import Server
 from lib.sign_in import open_sign_in_page
 
@@ -51,13 +54,13 @@ SETUP_PORT: Final = 22
 REX_PORT: Final = 443
 SHELL: Final = ("bash", "-l")
 # Of lib/, only these also run on the server.
-LIB_FOR_SERVER: Final = (
-    "frames",
-    "git_sign_in",
-    "json_shapes",
-    "shared_folder",
-    "shared_list",
-)
+LIB_FOR_SERVER: Final = ("frames", "json_shapes", "shared_folder", "shared_list")
+# setup.sh takes the program from there.
+SETUP_FOLDER: Final = "/var/lib/sleipnr/setup"
+RECEIVE_PROGRAM: Final = f"""
+install -d -m 0700 {SETUP_FOLDER}
+cat > {SETUP_FOLDER}/{server_program.NAME}
+"""
 # Started by the account's own services, so it is in the project's network and sees what
 # the project's programs see.
 PROJECT_SHELL: Final = (
@@ -233,8 +236,7 @@ def read_script(name: str) -> str:
 def programs() -> dict[str, str]:
     """The Python for the server, under the names that it gets in its folder there."""
     shared = (INFRA / "lib" / f"{name}.py" for name in LIB_FOR_SERVER)
-    files = [*shared, *sorted((INFRA / "gatekeeper").glob("*.py"))]
-    found = {str(file.relative_to(INFRA)): file.read_text() for file in files}
+    found = {str(file.relative_to(INFRA)): file.read_text() for file in shared}
     return {"exchange.py": read_script("exchange.py"), **found}
 
 
@@ -250,19 +252,32 @@ def setup_script(server: Server) -> tuple[str, str]:
     for name, text in programs().items():
         values += f"PROGRAMS[{name}]={shlex.quote(text)}\n"
     script = f"declare -A PROGRAMS\n{values}{read_script('setup.sh')}"
-    described = "\0".join([script, server.name, *server.projects])
+    code = server_program.fingerprint()
+    described = "\0".join([script, code, server.name, *server.projects])
     setup_id = hashlib.sha256(described.encode()).hexdigest()[:16]
     return f"SETUP_ID={setup_id}\n{script}", setup_id
 
 
 def set_up(server: Server) -> None:
-    """Run setup.sh on the server."""
+    """Send the server its program, and run setup.sh there."""
     device = online_server(read_tailnet(), server.name)
     script, _ = setup_script(server)
-    with working(f"Installing on {server.name}"):
-        is_done = run_on_server(device, script, [server.name, *server.projects])
+    with tempfile.TemporaryDirectory() as folder:
+        with working(f"Building the program for {server.name}"):
+            program = server_program.build(Path(folder))
+        with working(f"Installing on {server.name}"):
+            is_done = send_program(device, program) and run_on_server(
+                device, script, [server.name, *server.projects]
+            )
     if not is_done:
         raise ServerError("The setup did not finish. You can run it again.")
+
+
+def send_program(device: Device, program: Path) -> bool:
+    """It isn't text like the rest, so it can't be a part of setup.sh."""
+    receive = ("sudo", "sh", "-euc", RECEIVE_PROGRAM)
+    with program.open("rb") as source:
+        return send_to_server(device, ADMIN, receive, source)
 
 
 def share(server: Server, project: str) -> None:

@@ -6,7 +6,7 @@ What the pilot needs before the first step: a Mac and an iPhone, an AWS account 
 
 ## Tools on this Mac
 
-Installs what is missing with Homebrew, after a yes.
+Installs what is missing with Homebrew, after a yes. Go is one of them: it builds the program that runs on the server.
 
 ## Your answers
 

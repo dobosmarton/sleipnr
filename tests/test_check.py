@@ -1,10 +1,10 @@
-"""Runs the tests that check.sh does for updates, with fake commands and a fake disk.
+"""Runs some of the tests that check.sh does, with fake commands and a fake disk.
 
-They must fail when updates stop, because nobody would notice that otherwise.
+They must fail when updates stop or when a lock does nothing, because nobody would notice
+that otherwise.
 """
 
 import os
-import re
 import subprocess
 import time
 from dataclasses import dataclass
@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from fakes import INFRA
+from fakes import INFRA, shell_function
 
 CHECK: Final = (INFRA / "scripts/check.sh").read_text()
 DAY: Final = 24 * 60 * 60
@@ -33,15 +33,8 @@ tailscale/resolute 1.108 arm64 [upgradable from: 1.106]
 """
 
 
-def function(name: str) -> str:
-    """One function of check.sh, on one line or on several."""
-    found = re.search(rf"^{name}\(\) \{{(?:.*\}}|\n[\s\S]*?\n\}})$", CHECK, re.M)
-    assert found, f"check.sh has no {name}"
-    return found[0]
-
-
 NEEDED: Final = "\n".join(
-    function(name)
+    shell_function(CHECK, name)
     for name in (
         "installed",
         "updates_itself",
@@ -207,3 +200,29 @@ def test_only_updates_that_install_themselves_are_announced(server: FakeServer) 
 
 def test_nothing_is_announced_when_nothing_waits(server: FakeServer) -> None:
     assert server.run("show_waiting_updates").stdout == ""
+
+
+@pytest.mark.parametrize(
+    ("open_unit", "closed_unit", "passes"),
+    [
+        pytest.param("true", "false", True, id="the lock works"),
+        pytest.param("true", "true", False, id="the lock does nothing"),
+        pytest.param(
+            "false", "false", False, id="nothing gets out, so nothing is proven"
+        ),
+    ],
+)
+def test_a_lock_that_does_nothing_is_noticed(
+    open_unit: str, closed_unit: str, passes: bool
+) -> None:
+    script = f"""
+INTERNET=(reach-the-internet)
+systemd-run() {{
+  [ "${{!#}}" = reach-the-internet ] || return 0
+  case "$*" in *--property=IPAddressDeny=any*) {closed_unit} ;; *) {open_unit} ;; esac
+}}
+{shell_function(CHECK, "can_close_the_network")}
+can_close_the_network
+"""
+    done = subprocess.run(["bash", "-uo", "pipefail", "-c", script], check=False)
+    assert (done.returncode == 0) == passes

@@ -8,6 +8,6 @@ set -euo pipefail
 for project in "$@"; do
   settings=/etc/sleipnr/github/$project/settings.json
   [ -f "$settings" ] || continue
-  PYTHONPATH=/usr/local/lib/sleipnr runuser -u "$project-github" -- \
-    python3 -sP -m gatekeeper.key_check "$project" "$settings"
+  runuser -u "$project-github" -- \
+    /usr/local/lib/sleipnr/sleipnr-server saved-keys "$project" "$settings"
 done

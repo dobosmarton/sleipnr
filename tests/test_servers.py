@@ -1,12 +1,13 @@
 """Offline tests. No test reaches AWS, Tailscale or a server."""
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import IO
 
 import pytest
 from fakes import DEV1, EXAMPLE, INFRA, LINK, FakeAws, device, tailnet_with
-from lib import servers, sign_in
+from lib import server_program, servers, sign_in
 from lib.common import ConfigError, InfraError, read_config
 from lib.devices import Device
 from lib.server_config import Server
@@ -57,6 +58,55 @@ class TestApply:
     def test_an_open_firewall_is_an_error(self) -> None:
         with pytest.raises(InfraError, match="not closed"):
             servers.apply(FakeAws(inbound=[{"FromPort": 22}]), DEV1)
+
+
+class TestSetUp:
+    @staticmethod
+    def fake_server(monkeypatch: pytest.MonkeyPatch, *, takes_files: bool) -> list[str]:
+        """Notes what arrives at the server, in this order."""
+        arrived: list[str] = []
+
+        def build(folder: Path) -> Path:
+            (folder / "program").write_text("the program")
+            return folder / "program"
+
+        def send(_to: Device, _as: str, _run: Sequence[str], source: IO[bytes]) -> bool:
+            arrived.append(source.read().decode())
+            return takes_files
+
+        def run(_on: Device, script: str, arguments: Sequence[str]) -> bool:
+            assert script == servers.setup_script(DEV1)[0]
+            arrived.append(f"setup.sh {' '.join(arguments)}")
+            return True
+
+        dev1 = tailnet_with(device("dev1", ["tag:server"]))
+        monkeypatch.setattr(servers, "read_tailnet", lambda: dev1)
+        monkeypatch.setattr(server_program, "build", build)
+        monkeypatch.setattr(servers, "send_to_server", send)
+        monkeypatch.setattr(servers, "run_on_server", run)
+        return arrived
+
+    def test_the_program_arrives_before_the_script_starts(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        arrived = self.fake_server(monkeypatch, takes_files=True)
+        servers.set_up(DEV1)
+        assert arrived == ["the program", "setup.sh dev1 p1"]
+
+    def test_without_the_program_the_script_does_not_start(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        arrived = self.fake_server(monkeypatch, takes_files=False)
+        with pytest.raises(InfraError, match="did not finish"):
+            servers.set_up(DEV1)
+        assert arrived == ["the program"]
+
+    def test_a_change_in_the_program_needs_a_new_setup(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _, before = servers.setup_script(DEV1)
+        monkeypatch.setattr(server_program, "fingerprint", lambda: "another one")
+        assert servers.setup_script(DEV1)[1] != before
 
 
 class TestConnect:

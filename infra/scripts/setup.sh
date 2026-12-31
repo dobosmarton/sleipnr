@@ -8,6 +8,8 @@ umask 022
 export DEBIAN_FRONTEND=noninteractive
 
 library=/usr/local/lib/sleipnr
+# The gatekeeper, and a project's way to it. The code is in cmd/ and internal/.
+program=$library/sleipnr-server
 
 # Trusts a package source only if its key is the one named here.
 add_source() {
@@ -77,9 +79,17 @@ turn_off_amazon_agent() {
   fi
 }
 
+# The program in Go arrived before this script: see set_up in lib/servers.py. A gatekeeper may be
+# running, so the new one takes its place in one step.
+install_program() {
+  mkdir -p "$library"
+  install -m 0755 "$work/sleipnr-server" "$program.new"
+  mv -f "$program.new" "$program"
+}
+
 # All Python that runs here. The texts of other files are in variables too: see setup_script in
 # lib/servers.py.
-install_programs() {
+install_scripts() {
   local name
   for name in "${!PROGRAMS[@]}"; do
     mkdir -p "$(dirname "$library/$name")"
@@ -252,18 +262,16 @@ add_file_account() {
 
 # What a project uses to talk to its gatekeeper. It has no rights and knows no key.
 install_ways_to_gatekeeper() {
-  add_command git-remote-sleipnr gatekeeper.door
-  add_command sleipnr-tools gatekeeper.mcp
+  add_command git-remote-sleipnr git-remote
+  add_command sleipnr-tools agent-tools
   # github.sh writes this file for projects that use GitHub. Git doesn't mind if it isn't there.
   # shellcheck disable=SC2088  # Git itself knows whose home that is
   git config --system include.path '~/.config/sleipnr/git'
 }
 
-# -P: the folder where somebody runs it can't bring Python code of its own.
 add_command() {
-  local name=$1 module=$2
-  printf '#!/bin/sh\nexec env PYTHONPATH=%s /usr/bin/python3 -sP -m %s "$@"\n' \
-    "$library" "$module" > "$work/$name"
+  local name=$1 part=$2
+  printf '#!/bin/sh\nexec %s %s "$@"\n' "$program" "$part" > "$work/$name"
   install -m 0755 "$work/$name" "/usr/local/bin/$name"
 }
 
@@ -312,8 +320,7 @@ CollectMode=inactive-or-failed
 [Service]
 User=$account
 UMask=0077
-Environment=PYTHONPATH=$library
-ExecStart=/usr/bin/python3 -sP -m gatekeeper.gate $settings/settings.json
+ExecStart=$program gate $settings/settings.json
 StandardInput=socket
 StandardOutput=socket
 StandardError=journal
@@ -441,6 +448,11 @@ add_project() {
   echo "Project account $project is ready."
 }
 
+# The gatekeeper was in Python before. By now, nothing starts it any more.
+remove_old_gatekeeper() {
+  rm -rf "$library/gatekeeper" "$library/lib/git_sign_in.py"
+}
+
 main() {
   local server=$1 project
   shift
@@ -453,7 +465,8 @@ main() {
   install_software
   turn_off_ssh
   turn_off_amazon_agent
-  install_programs
+  install_program
+  install_scripts
   install_idle_check
   install_updates
   install_claude_login
@@ -463,6 +476,7 @@ main() {
   install_ways_to_gatekeeper
   configure_rex "$server"
   for project in "$@"; do add_project "$project"; done
+  remove_old_gatekeeper
   # Written last: the wizard takes it as proof that all of the above is done.
   echo "$SETUP_ID" > /etc/sleipnr/setup
 }

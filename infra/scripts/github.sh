@@ -44,7 +44,7 @@ print(json.dumps(dict(zip(sys.argv[1::2], sys.argv[2::2], strict=True))))' "$@" 
 }
 
 rules_for_git() {
-  PYTHONPATH=/usr/local/lib/sleipnr python3 -sP -m gatekeeper.addresses "$folder/repositories.json"
+  /usr/local/lib/sleipnr/sleipnr-server git-rules "$folder/repositories.json"
 }
 
 # Runs as the project's account, and gets Git's rules on standard input.

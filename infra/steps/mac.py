@@ -37,6 +37,8 @@ TOOLS: Final = (
     Tool("AWS CLI", "aws", ("awscli",)),
     Tool("Tailscale", "tailscale", ("--cask", "tailscale-app")),
     Tool("Rex", str(rex.APP), ("--cask", "rex-app")),
+    # It builds the program that runs on the server.
+    Tool("Go", "go", ("go",)),
 )
 
 
