@@ -7,7 +7,9 @@ import subprocess
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from itertools import pairwise
 from pathlib import Path
 from threading import Thread
 from types import MappingProxyType
@@ -99,6 +101,123 @@ class FakeAws:
         rows = [{"OutputKey": k, "OutputValue": v} for k, v in outputs.items()]
         stack = {"StackStatus": "CREATE_COMPLETE", "Outputs": rows}
         return json.dumps({"Stacks": [stack]})
+
+
+@dataclass(slots=True)
+class FakeDisks:
+    """An AWS that has the server dev1, copies of its disk, and the schedule for them."""
+
+    now: datetime
+    # The age of each copy in days, and the tags that differ from those of dev1.
+    copies: dict[str, dict[str, object]] = field(default_factory=dict)
+    stacks: set[str] = field(default_factory=lambda: {"sleipnr-dev1", "copies-dev1"})
+    schedule: dict[str, str] = field(default_factory=lambda: {"State": "ENABLED"})
+    schedule_days: float = 30
+    replacement_ends: str = "succeeded"
+    new_copy: str = "completed"
+    done: list[str] = field(default_factory=list)
+
+    def add(
+        self, name: str, days: float, state: str = "completed", **tags: str
+    ) -> None:
+        """A copy of dev1's disk. Nightly ones carry the mark of the schedule."""
+        all_tags = {"Name": "dev1", "sleipnr": "dev1", "instance-id": "i-1"}
+        all_tags |= {key.replace("_", "-"): value for key, value in tags.items()}
+        if name.startswith("night"):
+            all_tags["aws:dlm:lifecycle-policy-id"] = "policy-1"
+        self.copies[name] = {
+            "SnapshotId": name,
+            "StartTime": (self.now - timedelta(days=days)).isoformat(),
+            "State": state,
+            "FullSnapshotSizeInBytes": 12 * 1024**3,
+            "Tags": [{"Key": key, "Value": value} for key, value in all_tags.items()],
+        }
+
+    def __call__(self, arguments: Sequence[str]) -> str:
+        options = dict(pairwise(arguments))
+        stack = options.get("--stack-name", "")
+        match arguments[1]:
+            case "get-caller-identity":
+                return '{"Account": "000000000000"}'
+            case "describe-stacks":
+                return self._describe(stack)
+            case "get-template":
+                text = (INFRA / "aws/disk_copies.yaml").read_text()
+                return json.dumps({"TemplateBody": text})
+            case "describe-change-set":
+                nothing = "The submitted information didn't contain changes."
+                return json.dumps({"Status": "FAILED", "StatusReason": nothing})
+            case "deploy":
+                self.stacks.add(stack)
+                self.done.append(f"deploy {stack}")
+            case "delete-stack":
+                self.stacks.discard(stack)
+                self.done.append(f"delete {stack}")
+            case "get-lifecycle-policy":
+                since = (self.now - timedelta(days=self.schedule_days)).isoformat()
+                return json.dumps({"Policy": {**self.schedule, "DateCreated": since}})
+            case "create-snapshots":
+                (marked,) = json.loads(options["--tag-specifications"])
+                tags = {tag["Key"]: tag["Value"] for tag in marked["Tags"]}
+                self.add("by-hand", 0, self.new_copy, instance_id=tags["instance-id"])
+                self.done.append("copy")
+                return json.dumps({"Snapshots": [self.copies["by-hand"]]})
+            case "describe-snapshots":
+                return json.dumps({"Snapshots": self._find(options)})
+            case "delete-snapshot":
+                name = options["--snapshot-id"]
+                del self.copies[name]
+                self.done.append(f"delete {name}")
+            case "start-instances":
+                self.done.append("start")
+            case "create-replace-root-volume-task":
+                self.done.append(f"put back {options['--snapshot-id']}")
+                return json.dumps({"ReplaceRootVolumeTask": replacement("pending")})
+            case "describe-replace-root-volume-tasks":
+                found = replacement(self.replacement_ends)
+                return json.dumps({"ReplaceRootVolumeTasks": [found]})
+        return ""
+
+    def _describe(self, name: str) -> str:
+        if name not in self.stacks:
+            raise AwsError(f"Stack with id {name} does not exist")
+        outputs = {"InstanceId": "i-1", "ScheduleId": "policy-1"}
+        values = {"Name": "dev1", "Keep": "7"}
+        stack = {
+            "StackStatus": "CREATE_COMPLETE",
+            "Outputs": [
+                {"OutputKey": key, "OutputValue": value}
+                for key, value in outputs.items()
+            ],
+            "Parameters": [
+                {"ParameterKey": key, "ParameterValue": value}
+                for key, value in values.items()
+            ],
+        }
+        return json.dumps({"Stacks": [stack]})
+
+    def _find(self, options: Mapping[str, str]) -> list[dict[str, object]]:
+        if "--snapshot-ids" in options:
+            return [self.copies[options["--snapshot-ids"]]]
+        assert options["--owner-ids"] == "self"
+        wanted = [
+            {"Key": row["Name"].removeprefix("tag:"), "Value": row["Values"][0]}
+            for row in json.loads(options["--filters"])
+        ]
+        return [
+            copy
+            for copy in self.copies.values()
+            if all(tag in as_list(copy["Tags"]) for tag in wanted)
+        ]
+
+
+def replacement(state: str) -> dict[str, str]:
+    return {"ReplaceRootVolumeTaskId": "replacevol-1", "TaskState": state}
+
+
+def as_list(value: object) -> list[object]:
+    assert isinstance(value, list)
+    return value
 
 
 def device(name: str, tags: list[str], online: bool = True, owner: int = 1) -> Device:

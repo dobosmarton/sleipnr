@@ -1,20 +1,19 @@
 """Taking everything away again that the wizard set up for one server."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from typing import Final
 
-from lib import phone_list, rex, servers, shortcut, wake_service
-from lib.aws import delete_stack, find_stack
+from lib import disk_copies, phone_list, rex, servers, shortcut, wake_service
+from lib.aws import delete_stack, has_stack
 from lib.common import InfraError, parse
-from lib.comparison import Result, describe
 from lib.devices import MACHINES
+from lib.disk_copies import DiskCopy
 from lib.keychain import delete_item, read_item
 from lib.launch_agent import LaunchAgent
-from lib.progress import working
-from lib.project_sync import sync_now
+from lib.screen import insist_on_name
 from lib.sync_agent import sync_agent
 from lib.tailnet_rules import closed_policy
 from lib.tailscale_api import (
@@ -29,8 +28,9 @@ from pydantic import BaseModel, Field
 
 from steps.apps import address_of
 from steps.ask_for_key import KEYS
-from steps.cloud import ACCESS, is_signed_in
-from steps.context import Context, sign_in
+from steps.cloud import ACCESS, sign_in_if_needed
+from steps.context import Context
+from steps.last_look import take_a_last_look
 from steps.network import CREDENTIALS
 
 GONE: Final = "DELETE_COMPLETE"
@@ -124,35 +124,26 @@ def remove_agents(agents: Sequence[LaunchAgent]) -> None:
         agent.remove()
 
 
-def fetch_last_changes(context: Context) -> None:
-    """What the agents wrote into shared files, before the only copy of it is deleted."""
-    projects = context.files.server().sharing_projects
-    if not projects:
-        return
-    for project in projects:
-        try:
-            context.require_awake()
-            with working(f"Fetching the last changes of {project}'s shared files"):
-                results = sync_now(context.files, project, context.screen.say)
-        except InfraError as problem:
-            context.screen.missing(
-                f"The last changes of {project}'s shared files may be missing here: "
-                f"{problem}\nTo fetch them first, stop here, open Rex to wake the "
-                "server, and run this again."
-            )
-        else:
-            show_what_is_left(context, results)
+def all_copies(context: Context) -> list[DiskCopy]:
+    return disk_copies.copies_with_its_name(context.admin(), context.files.server())
 
 
-def show_what_is_left(context: Context, results: Mapping[str, Result]) -> None:
-    for folder, result in results.items():
-        if result.different or result.refused:
-            context.screen.missing(
-                f"Not everything of {folder} is here. What is only on the server will "
-                f"be gone: {describe(result)}"
-            )
-        else:
-            context.screen.done(f"The shared files of {folder} are all here")
+def copy_to_keep(context: Context) -> DiskCopy | None:
+    newest = next((copy for copy in all_copies(context) if copy.is_complete), None)
+    if newest and context.screen.confirm(
+        f"Keep the newest copy of its disk, from {newest}? It holds everything that was "
+        "on the server, also its keys. AWS charges for it until you delete it."
+    ):
+        return newest
+    return None
+
+
+def copies_to_delete(context: Context, kept: DiskCopy | None) -> list[DiskCopy]:
+    return [copy for copy in all_copies(context) if kept is None or copy.id != kept.id]
+
+
+def delete_copies(context: Context, kept: DiskCopy | None) -> None:
+    disk_copies.delete_copies(context.admin(), copies_to_delete(context, kept))
 
 
 def put_files_away(context: Context) -> None:
@@ -164,10 +155,13 @@ def put_files_away(context: Context) -> None:
             path.rename(folder / path.name)
 
 
-def items(context: Context) -> list[Item]:
+def items(context: Context, kept: DiskCopy | None) -> list[Item]:
     """In this order: what could wake the server goes first, the key goes last."""
+    return [*on_your_devices(context), *in_aws(context, kept), *around_it(context)]
+
+
+def on_your_devices(context: Context) -> list[Item]:
     files, server = context.files, context.files.server()
-    names = " and ".join(device_names(context))
     waker = watcher(server, files.server_path)
     syncs = [
         sync_agent(server, name, files.server_path) for name in server.sharing_projects
@@ -193,28 +187,52 @@ def items(context: Context) -> list[Item]:
             lambda: any(one.name == server.name for one in phone_list.read().servers),
             partial(phone_list.remove, server.name),
         ),
+    ]
+
+
+def in_aws(context: Context, kept: DiskCopy | None) -> list[Item]:
+    """The copies go after the server: if that fails, they are still there."""
+    server = context.files.server()
+    wake_function = wake_service.stack_name(server)
+    schedule = disk_copies.stack_name(server)
+    return [
         Item(
             "the wake function in AWS and its secret",
-            lambda: (
-                find_stack(context.admin(), wake_service.stack_name(server)) is not None
-            ),
+            lambda: has_stack(context.admin(), wake_function),
             partial(remove_wake_function, context),
         ),
         Item(
+            "the schedule in AWS that copies its disk every night",
+            lambda: has_stack(context.admin(), schedule),
+            lambda: delete_stack(context.admin(), schedule),
+        ),
+        Item(
             f"THE SERVER {server.name}, WITH ITS DISK AND ALL FILES ON IT",
-            lambda: find_stack(context.admin(), server.stack) is not None,
+            lambda: has_stack(context.admin(), server.stack),
             lambda: servers.delete(context.admin(), server),
+        ),
+        Item(
+            "the older copies of its disk" if kept else "ALL COPIES OF ITS DISK",
+            lambda: bool(copies_to_delete(context, kept)),
+            partial(delete_copies, context, kept),
         ),
         Item(
             "the two roles in AWS",
             lambda: (
-                find_stack(context.admin(), ACCESS.stack) is not None
+                has_stack(context.admin(), ACCESS.stack)
                 and not has_other_servers(context)
             ),
             lambda: delete_stack(context.admin(), ACCESS.stack),
         ),
+    ]
+
+
+def around_it(context: Context) -> list[Item]:
+    """Its network, the key for that, and what this Mac knows about the server."""
+    files = context.files
+    return [
         Item(
-            f"the devices {names} in your tailnet",
+            f"the devices {' and '.join(device_names(context))} in your tailnet",
             lambda: bool(devices_there(context)),
             partial(remove_devices, context),
         ),
@@ -236,12 +254,13 @@ def items(context: Context) -> list[Item]:
     ]
 
 
-def by_hand(context: Context) -> str:
+def by_hand(context: Context, kept: DiskCopy | None) -> str:
     """What stays behind, and what to do with it."""
     name = context.files.name
     return (
         f"{'' if key_works(context) else needs_the_key(context)}"
         f"{keys_on_github(context)}"
+        f"{the_kept_copy(context, kept) if kept else ''}"
         f"If you set up {name} again, leave the rest as it is: setup uses it again, or "
         "replaces it.\n"
         "If you don't, only you can remove these:\n"
@@ -267,6 +286,16 @@ def keys_on_github(context: Context) -> str:
     )
 
 
+def the_kept_copy(context: Context, kept: DiskCopy) -> str:
+    server = context.files.server()
+    return (
+        f"The copy of its disk from {kept} stays in AWS, and costs money until you "
+        "delete it:\n"
+        f"  aws ec2 delete-snapshot --snapshot-id {kept.id} --region {server.region} "
+        f"--profile {server.admin_profile}\n"
+    )
+
+
 def needs_the_key(context: Context) -> str:
     return (
         "The Tailscale key doesn't work, so only you can remove these:\n"
@@ -277,22 +306,25 @@ def needs_the_key(context: Context) -> str:
 
 
 def remove_everything(context: Context) -> None:
-    screen, name = context.screen, context.files.name
-    if not is_signed_in(context.admin()):
-        sign_in(context.admin())
-    found = [item for item in items(context) if item.is_there()]
-    hint = by_hand(context)
-    fetch_last_changes(context)
+    screen = context.screen
+    sign_in_if_needed(context)
+    take_a_last_look(context)
+    kept = copy_to_keep(context)
+    found = [item for item in items(context, kept) if item.is_there()]
+    hint = by_hand(context, kept)
     screen.say("This deletes:")
     screen.say("\n".join(f"  - {item.what}" for item in found))
-    screen.say("There is no way back. Push your work first.")
-    if screen.ask(f"To delete all this, type {name}", ".*") != name:
-        raise InfraError("That is not the name. Nothing was deleted.")
+    screen.say("There is no way back. Push or copy what you want to keep first.")
+    insist_on_name(screen, "delete all this", context.files.name)
     for item in found:
-        try:
-            context.with_new_sign_in(item.remove)
-        except NotAllowedError:
-            screen.missing(f"{item.what}: the key may not do this. See {MACHINES}")
-        else:
-            screen.done(f"removed: {item.what}")
+        remove(context, item)
     screen.say(hint)
+
+
+def remove(context: Context, item: Item) -> None:
+    try:
+        context.with_new_sign_in(item.remove)
+    except NotAllowedError:
+        context.screen.missing(f"{item.what}: the key may not do this. See {MACHINES}")
+    else:
+        context.screen.done(f"removed: {item.what}")

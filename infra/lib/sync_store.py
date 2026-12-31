@@ -60,6 +60,16 @@ class SyncStore:
         with self.one_at_a_time():
             self.remember(self.recall().model_copy(update={"stand_ins": []}))
 
+    def start_over(self) -> None:
+        """Compare with nothing the next time. This Mac's version counts then.
+
+        Otherwise a server that got an older disk would look as if somebody had changed
+        its files, and they would replace the newer ones here.
+        """
+        with self.one_at_a_time():
+            nothing = {"folder_id": "", "files": {}}
+            self.remember(self.recall().model_copy(update=nothing))
+
     @contextmanager
     def one_at_a_time(self) -> Generator[None]:
         """The wizard and the background program could otherwise sync at the same time."""

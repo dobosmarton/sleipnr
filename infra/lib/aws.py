@@ -162,6 +162,10 @@ def find_stack(aws: RunAws, name: str) -> Stack | None:
     return None if stack.status == "REVIEW_IN_PROGRESS" else stack
 
 
+def has_stack(aws: RunAws, name: str) -> bool:
+    return find_stack(aws, name) is not None
+
+
 def existing_stack(aws: RunAws, name: str) -> Stack:
     stack = find_stack(aws, name)
     if stack is None:
@@ -210,7 +214,7 @@ def read_draft(aws: RunAws, named: Sequence[str]) -> Draft | None:
 
 def plan_template(aws: RunAws, template: Template) -> list[ResourceChange]:
     """Let AWS work out the changes in a draft, and delete that draft again."""
-    is_new = find_stack(aws, template.stack) is None
+    is_new = not has_stack(aws, template.stack)
     stack = ("--stack-name", template.stack)
     name = f"sleipnr-plan-{time.time_ns()}"
     named = (*stack, "--change-set-name", name)

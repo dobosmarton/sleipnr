@@ -126,6 +126,13 @@ Six taps that Apple lets nobody automate. The first four are once per iPhone, th
 - iOS asks once for each new server. **Always Allow**, or Rex can't wake it. The question shows the secrets of all servers, so no picture of it goes anywhere.
 - If iOS doesn't ask, the iPhone still has the old list. In our test, the first tap after a change used the old list and a tap five minutes later the new one.
 
+## Nightly copies
+
+Asks once whether AWS may copy the disk every night, for about $1 a month. It saves work that was never pushed. For a client's server, ask the pilot whether the client agrees, because a copy holds everything on it, also its keys. The answer is in `private/NAME.json`, as `nightly_copies`.
+
+- **"AWS makes the first copy of the disk tonight":** normal on the first day.
+- **"AWS should copy the disk every night, but didn't":** there is no copy from the last 2 days. `aws dlm get-lifecycle-policy` shows the state of the schedule. The rest of the setup is done.
+
 ## Final check
 
 Tests the firewall, the accounts, the network and each project. Every `FAIL` names one thing. `uv run infra/server.py check private/NAME.json` repeats only this part.

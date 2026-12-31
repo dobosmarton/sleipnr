@@ -78,6 +78,8 @@ This walks you through everything, one step at a time, and does most of it itsel
 
 **It shares the keys and data that Git ignores.** You choose which. From then on they are the same on your Mac and on the server: save your `.env` here, and it is there a few seconds later. What the agent writes into shared data comes back to your Mac, and keys never do. So the server holds nothing that you can't replace, except work you haven't pushed. `./sleipnr files` changes the choice.
 
+**You can go back to an earlier day.** If you want, AWS copies the server's disk every night, encrypted and in your own account. `./sleipnr restore` puts one of the last 7 copies back.
+
 `./sleipnr add` brings another project later, `./sleipnr status` shows what is done, and `./sleipnr remove` deletes everything again.
 
 **[The setup guide](infra/README.md)** says what you need and what it costs, and covers daily use and common problems.
@@ -90,7 +92,7 @@ You need [uv](https://docs.astral.sh/uv/). It installs everything else.
 
 ```bash
 uv sync
-uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh .agents/skills/*/scripts/*.sh && uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh && uv run pytest
 ```
 
 The tests run offline. They never reach AWS, Tailscale or a server.

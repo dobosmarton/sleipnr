@@ -8,7 +8,7 @@ allowed-tools: Bash(./sleipnr status *)
 
 The wizard, `./sleipnr setup`, does the work. The person is the **pilot**: they run it, sign in and answer its questions. You are the **co-pilot**: you see where the setup stands, say what comes next, and find out why something stopped.
 
-- **The pilot runs `setup`, `add` and `remove`** in the Terminal app, from the root of this repository. They ask questions and for keys, and a window that belongs to a coding agent or to Rex saves what it shows.
+- **The pilot runs `setup`, `add`, `files`, `restore` and `remove`** in the Terminal app, from the root of this repository. They ask questions and for keys, and a window that belongs to a coding agent or to Rex saves what it shows.
 - **You run `./sleipnr status`.** It shows the same steps and changes nothing. macOS then asks the pilot for the Tailscale key, so tell them first: choose **Allow**, never **Always Allow**. Run it at the start, after a stop and at the end, not in between.
 - **What else you may run** is in [`AGENTS.md`](../../../AGENTS.md), under Servers and Tailscale.
 - **Secrets stay with the pilot.** That means the Tailscale key and access token, keys for GitHub, Claude tokens, sign-in links, and pictures of the question iOS asks about **Sleipnr Wake**. If one lands in this conversation, say so and have it replaced: see [Leaked](#leaked).
@@ -44,23 +44,23 @@ There is no saved progress. Each run looks at what is really there, skips what i
 - **Share other keys or data:** the pilot runs `./sleipnr files NAME`. Go through the list together first, as in [steps.md](steps.md), under Your answers.
 - **Everything else:** edit `private/NAME.json`, then have the pilot run `./sleipnr setup NAME`. What each change needs is in [`infra/README.md`](../../../infra/README.md), under Change something. It says what restarts the server, and what would wipe its disk.
 
+## Go back to an earlier day
+
+`./sleipnr restore NAME` puts a copy of the disk back, from one of the last 7 nights, and then runs the setup. It takes back **all** projects on the server, with their commits, conversations and keys. If only a file or a commit is missing, look for it on the server first: Git keeps old commits, and Claude its conversations.
+
+The pilot runs it, chooses the copy and types the name. It copies the disk first, so running it again can undo it. If it stops halfway, no shared files are synced until `./sleipnr setup` has run. Done when `./sleipnr status` shows ✓ on every line.
+
 ## Remove a server
 
 `./sleipnr remove NAME` deletes the server, its disk and all work on it, for good.
 
-1. **Look for work that exists only there.** The server must be awake for this, and also for the wizard to fetch the last changes of shared files. Starting it costs money, so ask first. Then run this once per project:
+1. **Hand over.** The pilot runs `./sleipnr remove NAME`. It offers to start the server, lists the work that exists only there, and asks whether the newest copy of the disk should stay. It deletes nothing before they type the name.
 
-   ```bash
-   uv run infra/server.py shell private/NAME.json p1 < .agents/skills/sleipnr-setup/scripts/unsaved-work.sh
-   ```
-
-   Done when the pilot has heard the result for every project and saved what they want to keep.
-
-2. **Hand over.** The pilot runs `./sleipnr remove NAME`. It lists what it will delete, and starts only after they type the name.
+2. **Go through that work together** while it waits for the name. Files that Git ignores are not on the list, so ask about them. Done when the pilot has saved what they want to keep. If that takes longer, they stop with Ctrl-C and run it again later.
 
 3. **Go through the list it ends with.** Only the pilot can do those parts. Before a new setup with the same name, only the devices matter, and they are listed only if the Tailscale key no longer works: an old device blocks the name. Otherwise, done when each item is confirmed.
 
-4. **Check for leftovers that cost money.** `aws cloudformation list-stacks` must show every `sleipnr-` and `wake-` stack of this server as `DELETE_COMPLETE`.
+4. **Check for leftovers that cost money.** `aws cloudformation list-stacks` must show every `sleipnr-`, `wake-` and `copies-` stack of this server as `DELETE_COMPLETE`. `aws ec2 describe-snapshots --owner-ids self` shows the copies that are left: only one that the pilot kept.
 
 ## Leaked
 

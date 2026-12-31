@@ -1,22 +1,22 @@
 """Offline tests of removing a server. Nothing real is ever touched."""
 
 import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fakes import CLIENT, DEV1, FakeScreen, config_with
+from fakes import CLIENT, DEV1, FakeDisks, FakeScreen, config_with
 from lib import phone_list, rex, servers
 from lib.common import InfraError
-from lib.comparison import Result
 from lib.config_files import ConfigFiles
 from lib.devices import DeviceError
+from lib.disk_copies import DiskCopy
 from lib.keychain import KeychainError
 from lib.launch_agent import LaunchAgent
 from lib.phone_list import PhoneList
-from lib.server_config import Source
 from lib.tailscale_api import KeyRefusedError, NotAllowedError
-from steps import removal
-from steps.context import AsleepError, Context
+from steps import cloud, removal
+from steps.context import Context
 from steps.removal import Item
 
 
@@ -47,14 +47,30 @@ def removed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         Item("server", lambda: True, lambda: removed.append("server")),
         Item("roles", lambda: False, lambda: removed.append("roles")),
     ]
-    monkeypatch.setattr(removal, "items", lambda _context: items)
+    monkeypatch.setattr(removal, "items", lambda _context, _kept: items)
     return removed
 
 
 @pytest.fixture(autouse=True)
 def signed_in_without_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(removal, "is_signed_in", lambda _aws: True)
+    monkeypatch.setattr(cloud, "is_signed_in", lambda _aws: True)
     monkeypatch.setattr(removal, "read_item", lambda _service: None)
+
+
+@pytest.fixture(autouse=True)
+def nothing_unsaved(monkeypatch: pytest.MonkeyPatch) -> None:
+    def look(context: Context) -> None:
+        context.screen.say("the last look")
+
+    monkeypatch.setattr(removal, "take_a_last_look", look)
+
+
+@pytest.fixture(autouse=True)
+def aws(monkeypatch: pytest.MonkeyPatch) -> FakeDisks:
+    """With no copy of the disk yet."""
+    aws = FakeDisks(datetime(2026, 12, 31, tzinfo=UTC))
+    monkeypatch.setattr(Context, "admin", lambda _self: aws)
+    return aws
 
 
 @pytest.mark.parametrize("typed", ["", "y", "yes", "DEV1", "dev2"])
@@ -62,7 +78,7 @@ def test_only_the_exact_name_deletes(
     context: Context, screen: FakeScreen, removed: list[str], typed: str
 ) -> None:
     screen.answers = [typed]
-    with pytest.raises(InfraError, match="Nothing was deleted"):
+    with pytest.raises(InfraError, match="nothing was deleted"):
         removal.remove_everything(context)
     assert removed == []
 
@@ -72,6 +88,7 @@ def test_everything_is_listed_before_the_question(
 ) -> None:
     screen.answers = ["dev1"]
     removal.remove_everything(context)
+    assert screen.shown[0] == "the last look"
     assert "  - devices\n  - server" in screen.shown
     assert removed == ["server"]
 
@@ -94,7 +111,7 @@ def test_the_key_is_asked_for_before_anything_is_deleted(
     deleted: list[object] = []
     monkeypatch.setattr(Context, "api", refused)
     monkeypatch.setattr(removal, "read_item", lambda _service: "there")
-    monkeypatch.setattr(removal, "find_stack", lambda *_arguments: object())
+    monkeypatch.setattr(removal, "has_stack", lambda *_arguments: True)
     monkeypatch.setattr(removal, "has_other_servers", lambda _context: False)
     monkeypatch.setattr(removal, "delete_stack", lambda *all_: deleted.append(all_))
     monkeypatch.setattr(servers, "delete", lambda *all_: deleted.append(all_))
@@ -117,7 +134,7 @@ def test_without_a_working_key_the_rest_can_still_be_removed(
     monkeypatch.setattr(Context, "api", refused)
     monkeypatch.setattr(removal, "read_item", lambda _service: in_keychain)
     assert removal.devices_there(context) == []
-    hint = removal.by_hand(context)
+    hint = removal.by_hand(context, None)
     assert "the devices dev1 and dev1-p1" in hint
     assert "the network rules" in hint
 
@@ -126,68 +143,68 @@ def test_with_a_working_key_the_list_leaves_out_what_is_already_gone(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(removal, "key_works", lambda _context: True)
-    hint = removal.by_hand(context)
+    hint = removal.by_hand(context, None)
     assert "devices" not in hint
     assert "Claude" not in hint
     assert "If you set up dev1 again, leave the rest as it is" in hint
 
 
 def test_the_keys_on_github_are_only_yours_to_delete(context: Context) -> None:
-    assert "GitHub" not in removal.by_hand(context)
+    assert "GitHub" not in removal.by_hand(context, None)
     server = context.server().model_copy(update={"github": {"p1": CLIENT}})
     context.files.save_server(server)
-    assert "signed in as ann-client" in removal.by_hand(context)
+    assert "signed in as ann-client" in removal.by_hand(context, None)
 
 
-def share_something(context: Context) -> None:
-    code = Source(place="/app", private_files=[".env"])
-    server = context.server().model_copy(update={"sources": {"p1": [code]}})
-    context.files.save_server(server)
+class TestCopiesOfTheDisk:
+    @staticmethod
+    def remove_disks(context: Context, screen: FakeScreen) -> None:
+        """Everything around the server is gone already."""
+        real = removal.items
 
+        def only_disks(context: Context, kept: DiskCopy | None) -> list[Item]:
+            words = ("SERVER", "COPIES", "copies")
+            found = real(context, kept)
+            return [one for one in found if any(word in one.what for word in words)]
 
-@pytest.mark.parametrize("result", ["same", "different", "refused"])
-def test_the_last_changes_are_fetched_before_the_question(
-    context: Context,
-    screen: FakeScreen,
-    removed: list[str],
-    monkeypatch: pytest.MonkeyPatch,
-    result: str,
-) -> None:
-    share_something(context)
-    monkeypatch.setattr(Context, "require_awake", lambda _self: None)
-    left = Result(same=1, different=result == "different", refused={})
-    if result == "refused":
-        left = Result(same=1, different=0, refused={"run.sh": "it is a program"})
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(removal, "items", only_disks)
+            screen.answers = ["dev1"]
+            removal.remove_everything(context)
 
-    def sync(_files: ConfigFiles, project: str, _tell: object) -> dict[str, Result]:
-        removed.append(project)
-        return {"app": left}
+    def test_without_an_answer_they_all_go_after_the_server(
+        self, context: Context, screen: FakeScreen, aws: FakeDisks
+    ) -> None:
+        aws.add("night-1", 1)
+        aws.add("night-of-an-earlier-server", 9, instance_id="i-0")
+        aws.add("night-of-another-client", 1, sleipnr="dev2")
+        screen.says_yes = False
+        self.remove_disks(context, screen)
+        assert aws.done == [
+            "delete copies-dev1",
+            "delete sleipnr-dev1",
+            "delete night-1",
+            "delete night-of-an-earlier-server",
+        ]
+        assert any("ALL COPIES OF ITS DISK" in line for line in screen.shown)
 
-    monkeypatch.setattr(removal, "sync_now", sync)
-    screen.answers = ["dev1"]
-    removal.remove_everything(context)
-    assert removed == ["p1", "server"]
-    before_question = "\n".join(screen.shown)
-    assert ("Not everything of app is here" in before_question) is (result != "same")
-    assert ("files of app are all here" in before_question) is (result == "same")
+    def test_the_newest_finished_one_can_stay(
+        self, context: Context, screen: FakeScreen, aws: FakeDisks
+    ) -> None:
+        aws.add("night-0", 0, "pending")
+        aws.add("night-1", 1)
+        aws.add("night-2", 2)
+        self.remove_disks(context, screen)
+        assert [*aws.copies] == ["night-1"]
+        assert "also its keys" in screen.questions[0]
+        assert "delete-snapshot --snapshot-id night-1 --region" in screen.shown[-1]
 
-
-def test_you_are_told_if_the_last_changes_can_not_be_fetched(
-    context: Context,
-    screen: FakeScreen,
-    removed: list[str],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    def asleep(_self: Context) -> None:
-        raise AsleepError("dev1 is asleep.")
-
-    share_something(context)
-    monkeypatch.setattr(Context, "require_awake", asleep)
-    screen.answers = ["no"]
-    with pytest.raises(InfraError, match="Nothing was deleted"):
-        removal.remove_everything(context)
-    assert any("may be missing here: dev1 is asleep" in line for line in screen.shown)
-    assert removed == []
+    def test_without_a_copy_nobody_is_asked(
+        self, context: Context, screen: FakeScreen
+    ) -> None:
+        self.remove_disks(context, screen)
+        assert len(screen.questions) == 1
+        assert not any("COPIES" in line for line in screen.shown)
 
 
 def test_the_config_files_are_kept(context: Context) -> None:
@@ -230,7 +247,7 @@ def test_the_roles_stay_while_another_server_needs_them(
 
 
 def test_the_server_goes_before_the_role_that_can_delete_it(context: Context) -> None:
-    order = [item.what for item in removal.items(context)]
+    order = [item.what for item in removal.items(context, None)]
     server = next(i for i, what in enumerate(order) if what.startswith("THE SERVER"))
     roles = order.index("the two roles in AWS")
     assert server < roles < len(order) - 1

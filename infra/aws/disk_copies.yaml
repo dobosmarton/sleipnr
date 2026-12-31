@@ -1,0 +1,97 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Sleipnr - copies one server's disk every night
+
+# The wizard deploys this with your full sign-in, because it creates a role.
+# Its stack is not called sleipnr-*, so the deploy role can't change it.
+# A copy holds everything on the server, also its keys. It is encrypted like the disk, and no
+# role here or in access.yaml may read one or share it.
+
+Parameters:
+  Name:
+    Type: String
+    AllowedPattern: "[a-z][a-z0-9-]{0,30}"
+  Keep:
+    Type: Number
+    MinValue: 1
+    Description: How many copies stay. AWS makes one a day, so this is also the number of days.
+
+Resources:
+  # Used only by AWS's own service for such copies.
+  CopyRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "copies-${Name}"
+      Description: !Sub "Lets AWS copy the disk of ${Name}, and delete old copies"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: dlm.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+              ArnLike:
+                aws:SourceArn: !Sub "arn:${AWS::Partition}:dlm:${AWS::Region}:${AWS::AccountId}:policy/*"
+      Policies:
+        - PolicyName: copy-one-disk
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Look
+                Effect: Allow
+                Action:
+                  - ec2:DescribeInstances
+                  - ec2:DescribeVolumes
+                  - ec2:DescribeSnapshots
+                  - ec2:DescribeAvailabilityZones
+                Resource: "*"
+              - Sid: CopyThisServer
+                Effect: Allow
+                Action: ec2:CreateSnapshots
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/*"
+                Condition: { StringEquals: { aws:ResourceTag/sleipnr: !Ref Name } }
+              # AWS also asks for these two. The statement above says whose disk it is.
+              - Sid: FromItsDiskToACopy
+                Effect: Allow
+                Action: ec2:CreateSnapshots
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:volume/*"
+                  - !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}::snapshot/*"
+              - Sid: NameTheCopies
+                Effect: Allow
+                Action: ec2:CreateTags
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}::snapshot/*"
+              - Sid: DeleteOldCopies
+                Effect: Allow
+                Action: ec2:DeleteSnapshot
+                Resource: !Sub "arn:${AWS::Partition}:ec2:${AWS::Region}::snapshot/*"
+                Condition: { StringEquals: { aws:ResourceTag/sleipnr: !Ref Name } }
+
+  Nightly:
+    Type: AWS::DLM::LifecyclePolicy
+    Properties:
+      Description: !Sub "Nightly copies of ${Name}"
+      State: ENABLED
+      ExecutionRoleArn: !GetAtt CopyRole.Arn
+      PolicyDetails:
+        PolicyType: EBS_SNAPSHOT_MANAGEMENT
+        # The server and not its disk: a restored server has a new disk without these tags.
+        ResourceTypes: [INSTANCE]
+        TargetTags:
+          - { Key: sleipnr, Value: !Ref Name }
+        Schedules:
+          - Name: Nightly
+            # In UTC. The server mostly sleeps then, so nothing is half written.
+            CreateRule: { Interval: 24, IntervalUnit: HOURS, Times: ["01:00"] }
+            RetainRule: { Count: !Ref Keep }
+            CopyTags: false
+            TagsToAdd:
+              - { Key: Name, Value: !Ref Name }
+              - { Key: sleipnr, Value: !Ref Name }
+            # Only a copy of the same server can be put back.
+            VariableTags:
+              - { Key: instance-id, Value: $(instance-id) }
+
+Outputs:
+  ScheduleId:
+    Value: !Ref Nightly

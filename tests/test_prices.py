@@ -6,7 +6,7 @@ from collections.abc import Sequence
 import pytest
 from fakes import DEV1
 from lib.common import InfraError
-from lib.prices import describe_price
+from lib.prices import describe_copy_price, describe_price
 
 
 def product(usage: str, dollars: str) -> str:
@@ -35,3 +35,13 @@ def test_the_price_names_the_hour_and_the_month() -> None:
 def test_an_unclear_price_is_an_error() -> None:
     with pytest.raises(InfraError, match="one clear price"):
         prices()
+
+
+def test_the_price_of_copies_comes_with_an_example() -> None:
+    copies = product("EUN1-EBS:SnapshotUsage", "0.0475")
+    other = product("EUN1-EBS:SnapshotArchiveStorage", "0.0119")
+    text = describe_copy_price(
+        lambda _arguments: json.dumps({"PriceList": [other, copies]}), DEV1
+    )
+    assert "$0.0475 a month for each GB" in text
+    assert "20 GB together, it costs $0.95 a month" in text

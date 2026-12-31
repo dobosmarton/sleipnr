@@ -39,6 +39,12 @@ def insist(screen: Screen, question: str) -> None:
         )
 
 
+def insist_on_name(screen: Screen, purpose: str, name: str) -> None:
+    """For what can't be undone. A yes is typed too easily."""
+    if screen.ask(f"To {purpose}, type {name}", ".*") != name:
+        raise StoppedError("That is not the name, so nothing was deleted or replaced.")
+
+
 def _question(text: str) -> Text:
     """In the color of the frame around your turn, because an answer is one too."""
     return Text(text, style="bold yellow")

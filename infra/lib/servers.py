@@ -395,13 +395,16 @@ def start(aws: RunAws, server: Server) -> None:
     """Start a paused server and wait until this Mac can reach it."""
     instance = existing_stack(aws, server.stack).output("InstanceId")
     aws(["ec2", "start-instances", "--instance-ids", instance])
+    wait_until_back(server)
+    print(f"{server.name} is running.")
 
+
+def wait_until_back(server: Server) -> None:
     def back() -> Device | None:
         device = find_server(read_tailnet(), server.name)
         return device if device and is_open(device.address, SETUP_PORT) else None
 
     wait_for(f"{server.name} to come back", back)
-    print(f"{server.name} is running.")
 
 
 def stop(aws: RunAws, server: Server) -> None:

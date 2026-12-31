@@ -43,6 +43,11 @@ def is_signed_in(aws: Aws) -> bool:
     return True
 
 
+def sign_in_if_needed(context: Context) -> None:
+    if not is_signed_in(context.admin()):
+        sign_in(context.admin())
+
+
 def is_on_free_plan(aws: Aws) -> bool:
     """Older accounts have no such plan, and AWS answers with an error."""
     try:

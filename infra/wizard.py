@@ -1,10 +1,11 @@
 """Set up a server from nothing, one step at a time.
 
-  ./sleipnr setup  [NAME]   go through every step, and skip what is already done
-  ./sleipnr add    [NAME]   add a project or more code, then do the same
-  ./sleipnr files  [NAME]   choose the keys and data to share, then do the same
-  ./sleipnr status [NAME]   show the same steps, and change nothing
-  ./sleipnr remove [NAME]   delete the server and everything around it
+  ./sleipnr setup   [NAME]   go through every step, and skip what is already done
+  ./sleipnr add     [NAME]   add a project or more code, then do the same
+  ./sleipnr files   [NAME]   choose the keys and data to share, then do the same
+  ./sleipnr restore [NAME]   put an earlier copy of the disk back, then do the same
+  ./sleipnr status  [NAME]   show the same steps, and change nothing
+  ./sleipnr remove  [NAME]   delete the server and everything around it
 
 You can stop at any time with Ctrl-C. The next run looks at what is there and continues.
 The full guide is in infra/README.md.
@@ -28,6 +29,7 @@ from steps import (
     mac,
     machine,
     network,
+    nightly_copies,
     shared_files,
     waking,
 )
@@ -35,6 +37,7 @@ from steps.choose_again import choose_again
 from steps.code import add_project
 from steps.context import Context
 from steps.removal import remove_everything
+from steps.restore import restore
 
 NAME: Final = r"[a-z][a-z0-9-]{0,30}"
 STOPPED_BY_CTRL_C: Final = 130
@@ -43,7 +46,8 @@ STOPPED_BY_CTRL_C: Final = 130
 def all_steps(context: Context) -> list[Step]:
     server = (mac, cloud, network, machine)
     projects = (code, github_keys, shared_files, apps, waking)
-    return [step for part in (*server, *projects) for step in part.steps(context)]
+    parts = (*server, *projects, nightly_copies)
+    return [step for part in parts for step in part.steps(context)]
 
 
 def pick_server(screen: Screen, given: Sequence[str]) -> str:
@@ -107,8 +111,12 @@ def run(arguments: Sequence[str]) -> None:
             set_up_server(context)
         case ["status", *given]:
             show_server(open_existing(given, open_no_page))
+        case ["restore", *given]:
+            context = open_existing(given, confirm_in_browser)
+            restore(context)
+            set_up_server(context)
         case ["remove", *given]:
-            remove_everything(open_existing(given, open_no_page))
+            remove_everything(open_existing(given, confirm_in_browser))
         case _:
             raise ConfigError(__doc__ or "")
 

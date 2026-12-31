@@ -104,7 +104,10 @@ class Server(BaseModel):
     sources: dict[ProjectName, list[Source]] = {}
     # One for each project, because clients can know you under different accounts.
     github: dict[ProjectName, AccountChoice] = {}
-    # Your full sign-in. Only for what creates a role: the access and the wake stack.
+    # Whether AWS copies the disk every night. Empty until you were asked.
+    nightly_copies: bool | None = None
+    # Your full sign-in, for what creates a role: the access, wake and copies stacks. Also
+    # for the copies themselves, because no other role may delete or put back one.
     admin_profile: str = Field(min_length=1)
 
     @property

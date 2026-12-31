@@ -114,6 +114,12 @@ def store_of(files: ConfigFiles, project: str, source: Source) -> SyncStore:
     return SyncStore(files.shared_folder / project / folder_name(source))
 
 
+def start_over(files: ConfigFiles, project: str) -> None:
+    """Before the server gets an older disk. Stop the background program first."""
+    for source in files.server().sharing(project):
+        store_of(files, project, source).start_over()
+
+
 @dataclass(slots=True)
 class ProjectSync:
     files: ConfigFiles

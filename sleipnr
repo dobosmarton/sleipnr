@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts the wizard: ./sleipnr setup, add, status or remove.
+# Starts the wizard: ./sleipnr setup, add, files, restore, status or remove.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 

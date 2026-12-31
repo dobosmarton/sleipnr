@@ -17,7 +17,7 @@ from lib import transfer
 from lib.comparison import Result, describe
 from lib.config_files import ConfigFiles
 from lib.file_account import Exchange
-from lib.project_sync import ProjectSync, SyncError, shared_list
+from lib.project_sync import ProjectSync, SyncError, shared_list, start_over
 from lib.server_config import Source
 from lib.shared_folder import MAX_FILE_BYTES, MAX_ONE_WAY_BYTES
 from lib.sources import folder_name
@@ -235,6 +235,32 @@ class TestDeleting:
         filled.sync()
         assert filled.server.read("notes/a.md") == "notes/a.md 1"
         assert filled.mac.read("notes/a.md") == "notes/a.md 1"
+
+    def test_an_older_disk_brings_nothing_older_back(
+        self, filled: Pair, tmp_path: Path
+    ) -> None:
+        """The folder there is the same one as before, only with yesterday's files."""
+        for name in (".env", "list.yaml"):
+            filled.mac.write(name, "from today")
+        filled.sync()
+        for name in (".env", "list.yaml"):
+            filled.server.write(name, "from yesterday")
+        start_over(ConfigFiles("dev1", tmp_path / "private"), "p1")
+        assert filled.sync().different == 0
+        for name in (".env", "list.yaml"):
+            assert filled.mac.read(name) == filled.server.read(name) == "from today"
+        assert ("list.yaml", "from yesterday") in filled.old_versions()
+
+    def test_a_limited_key_stays_limited_after_an_older_disk(
+        self, pair: Pair, tmp_path: Path
+    ) -> None:
+        pair.mac.write(".env", "full")
+        pair.mac.write(".env.sleipnr", "limited")
+        pair.sync()
+        start_over(ConfigFiles("dev1", tmp_path / "private"), "p1")
+        (pair.mac.root / ".env.sleipnr").unlink()
+        pair.sync()
+        assert pair.server.read(".env") == "limited"
 
     def test_a_folder_that_can_not_be_read_looks_not_deleted(
         self, filled: Pair

@@ -12,6 +12,7 @@ One command sets up a client's server, connects it to a private network, install
 - [Keys for GitHub](#keys-for-github)
 - [Share keys and data](#share-keys-and-data)
 - [Daily use](#daily-use)
+- [Go back to an earlier day](#go-back-to-an-earlier-day)
 - [Change something](#change-something)
 - [Remove a server](#remove-a-server)
 - [Single commands](#single-commands)
@@ -35,7 +36,7 @@ The wizard offers to install the AWS CLI, Tailscale and Rex if they are missing.
 
 **Time:** about half an hour the first time.
 
-**Cost** in Stockholm on 23 December 2026, before VAT: about $20 a month for 8 hours on 22 days, and about $61 if the server never stops. A paused server costs only its disk, about $6.70 a month. The wizard shows the current price and asks before it creates anything that costs money.
+**Cost** in Stockholm on 23 December 2026, before VAT: about $20 a month for 8 hours on 22 days, and about $61 if the server never stops. A paused server costs only its disk, about $6.70 a month. Nightly copies of the disk are extra, about $1 a month for 20 GB of copies. The wizard shows the current price and asks before it creates anything that costs money.
 
 If your AWS project has a spend limit, keep it above what the server can cost in a month. Shortly before the limit is reached, AWS refuses to start servers, so a paused one stays off.
 
@@ -46,6 +47,7 @@ If your AWS project has a spend limit, keep it above what the server can cost in
 | `./sleipnr setup` | Goes through every step and skips what is already done |
 | `./sleipnr add` | Asks for more code, for a new project or for one that is there, and then does the same |
 | `./sleipnr files` | Asks again which [keys and data](#share-keys-and-data) are shared, and then does the same |
+| `./sleipnr restore` | Puts an [earlier copy of the disk](#go-back-to-an-earlier-day) back, and then does the same |
 | `./sleipnr status` | Shows the same steps and changes nothing |
 | `./sleipnr remove` | [Deletes the server](#remove-a-server) and everything around it |
 
@@ -78,6 +80,7 @@ What needs you appears in a frame called **Your turn**, and questions are yellow
 | Waking from the Mac | Nothing |
 | The iPhone shortcut | Click **Add Shortcut** |
 | The iPhone automation | Follow the list of taps, once per iPhone |
+| Nightly copies | Read the price, and say whether you want them |
 
 At the end, the wizard tests everything and says whether the server is ready.
 
@@ -183,6 +186,23 @@ Opening Rex just to read an old conversation also wakes the server.
 
 **If you lose the iPhone:** remove it from your Apple account and from the tailnet. Then run `uv run infra/wake.py renew private/dev1.json`. The old secret stops working at once, the Mac uses the new one by itself, and iCloud brings it to your next iPhone. There, `./sleipnr setup` doesn't notice that the automation is missing, so create it as before: Shortcuts, **Automation**, **App**, Rex, **Is Opened**, **Run Immediately**, **Sleipnr Wake**.
 
+## Go back to an earlier day
+
+If you said yes to **Nightly copies**, AWS copies the server's disk every night and keeps the last 7 copies. That also saves what was never pushed. `./sleipnr status` says from when the last copy is, and shows a problem if there is none from the last 2 days.
+
+```bash
+./sleipnr restore dev1
+```
+
+You choose a copy and type the server's name. The whole server then goes back to that moment: files, commits, conversations, software and keys, of all projects. Its name and addresses stay. Afterwards the wizard goes through the setup, which brings the software up to date and asks for keys that don't work any more.
+
+- **You can undo it.** Before anything is replaced, AWS copies the disk as it is now. That copy is on the list the next time.
+- **Shared files on your Mac stay as they are,** and go to the server again. A shared file that you deleted since then comes back.
+- **It is slow at first,** because AWS fetches the disk piece by piece when something reads it.
+- **It also helps if the server doesn't start any more.** It doesn't help after `remove`: a copy can only go back into the server that it came from. To get at the files of a copy that you kept, make a volume from it in the AWS console and attach that to another server in the same zone.
+
+A copy holds everything on the server, also its keys. It is encrypted and stays in your AWS account. A key that you replace is still in the copies for up to 7 days, so delete a leaked one where it was made.
+
 ## Change something
 
 - **Add a project, or more code:** run `./sleipnr add`. New projects are called `p2`, `p3` and so on, because device names can end up in public certificate logs.
@@ -196,6 +216,7 @@ Opening Rex just to read an old conversation also wakes the server.
 - **Get a larger or smaller server:** change `instance_type` in `private/dev1.json`, then run `server.py plan` and `server.py apply`. The wizard doesn't do this by itself, because AWS restarts the server.
 - **Change the first-boot script** in [`server.yaml`](aws/server.yaml): it runs once, so only new servers get the change. Applying it to an existing server still restarts that server.
 - **Change when the server pauses:** change `install_idle_check` in [`setup.sh`](scripts/setup.sh) and run `./sleipnr setup`. The server keeps running.
+- **Start or stop the nightly copies:** set `nightly_copies` in `private/dev1.json` to `true` or `false`, then run `./sleipnr setup`. Stopping also deletes the copies, after a yes.
 - **Never change `image` or `disk_gib` of an existing server.** AWS would replace the server and wipe its disk. `plan` warns about this, and the stack policy makes AWS refuse it.
 
 ## Remove a server
@@ -206,7 +227,9 @@ Opening Rex just to read an old conversation also wakes the server.
 ./sleipnr remove dev1
 ```
 
-It lists what it will delete, and starts only after you type the server's name. At the end it lists what only you can remove, such as the shortcut on the iPhone. If you set up the same server again, you can leave those: `setup` uses them again, and deletes its old key in Tailscale. There are two exceptions. A Tailscale key that no longer works: then the list starts with the devices, and an old device blocks the next server with the same name. And the keys for GitHub: nobody can read them any more, but GitHub still accepts them, so delete them there.
+First it lists the work that exists only on the server: changed files, commits that were never pushed, stashes and files outside a repository. The server has to run for that, so the wizard offers to start it. Files that Git ignores are not on the list. If there are [copies of the disk](#go-back-to-an-earlier-day), it asks whether the newest one should stay.
+
+Then it lists what it will delete, and starts only after you type the server's name. At the end it lists what only you can remove, such as the shortcut on the iPhone. If you set up the same server again, you can leave those: `setup` uses them again, and deletes its old key in Tailscale. There are two exceptions. A Tailscale key that no longer works: then the list starts with the devices, and an old device blocks the next server with the same name. And the keys for GitHub: nobody can read them any more, but GitHub still accepts them, so delete them there.
 
 The AWS account and the tailnet stay. The config files move to a backup folder in `private/`.
 
@@ -252,13 +275,14 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 |---|---|
 | `name` | Name of the server on the tailnet, such as `personal`: lowercase letters, digits and hyphens. Anyone can look it up in the public lists of HTTPS certificates, so don't use a client's name. The AWS stack is called `sleipnr-` plus this name. A new name means a new server |
 | `profile` | AWS profile for the daily work, normally the limited `sleipnr-deploy` |
-| `admin_profile` | Your full AWS profile. Only what creates a role needs it |
+| `admin_profile` | Your full AWS profile. Only what creates a role needs it, and what deletes or puts back a copy of the disk |
 | `region` | AWS region, such as `eu-north-1` |
 | `image` | ID of the Ubuntu ARM image, now 26.04 LTS. The wizard looks it up once. Never change it: that would replace the server and its disk |
 | `instance_type` | A `t4g` type. The roles allow `t4g.small` to `t4g.xlarge` |
 | `disk_gib` | Size of the disk, at least 20. Never change it for an existing server |
 | `projects` | Project accounts on the server: `p1`, `p2` and so on |
 | `github` | The GitHub account of each project, and the author of its commits, as in `{"p1": {"login": "me", "name": "Me", "email": "me@example.com"}}`. `"p1": "none"` means that you were asked, and it has none |
+| `nightly_copies` | Whether AWS [copies the disk every night](#go-back-to-an-earlier-day). Without it, the wizard asks |
 | `sources` | The code of each project, as in `{"p1": [{"place": "/Users/me/app", "private_files": [".env"], "shared_files": ["notes"]}]}`. `place` is a folder or a Git address. With an address, `folder` is the copy on this Mac that has the shared files. `private_files` only go to the server, and `shared_files` go both ways. `copied_files` only go to the server too, but the agent may change its copy until your next version arrives. A folder with `"shared_files": ["."]` is no code: it is shared as a whole, next to the code. `"without_key": true` means that you were asked for a [key](#keys-for-github), and it has none |
 
 **`private/dev1.tailnet.json`**, the network around it, as in [this example](tailnet.example.json):
@@ -282,6 +306,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`lib/`](lib/) | What the wizard and the commands share, one job per file |
 | [`aws/server.yaml`](aws/server.yaml) | The network, firewall, server and disk, and the first-boot script |
 | [`aws/wake.yaml`](aws/wake.yaml), [`aws/wake_function.py`](aws/wake_function.py) | The function that wakes the server, and its address |
+| [`aws/disk_copies.yaml`](aws/disk_copies.yaml) | The schedule that copies the disk every night, and its role |
 | [`aws/access.yaml`](aws/access.yaml) | The two limited roles |
 | [`aws/stack-policy.json`](aws/stack-policy.json) | Stops an update from replacing or deleting the server |
 | [`scripts/setup.sh`](scripts/setup.sh) | Runs on the server: installs the software and prepares the accounts |
@@ -292,6 +317,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/exchange.py`](scripts/exchange.py) | Runs on the server, in the project's account: reads and writes its shared files |
 | [`scripts/file_door.py`](scripts/file_door.py) | Runs on the server: the only thing a project's file account can do, which is to reach that exchange |
 | [`scripts/share.sh`](scripts/share.sh) | Runs on the server: saves which files a project shares |
+| [`scripts/unsaved_work.sh`](scripts/unsaved_work.sh) | Runs on the server, in a project's account: lists the work that exists only there |
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
 | [`scripts/check.sh`](scripts/check.sh) | Runs on the server: the tests |
 | [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves a key for one of them |
@@ -300,8 +326,9 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 
 ## How it protects you
 
-- **No open door.** The firewall has no inbound rule, and ordinary SSH is off. So is the agent that Amazon puts on its images, which could open a terminal for anyone with your full AWS sign-in. The only way in is Tailscale. If that ever breaks on a server, you have to build a new one, so push work that matters.
+- **No open door.** The firewall has no inbound rule, and ordinary SSH is off. So is the agent that Amazon puts on its images, which could open a terminal for anyone with your full AWS sign-in. The only way in is Tailscale. If that ever breaks on a server, go back to an [earlier copy](#go-back-to-an-earlier-day) or build a new one.
 - **Limited AWS access.** `sleipnr-deploy` can only manage Sleipnr servers. `sleipnr-build`, which CloudFormation uses, can't open the firewall or give a server AWS credentials.
+- **Copies stay closed.** The role that copies the disk can only do that, and delete old copies of this server. Neither of the two limited roles can read, share, delete or put back a copy: that takes your full sign-in.
 - **Waking can only start.** The wake function may start one server, and nothing else in AWS. Its address is public, so it refuses everyone who doesn't know the secret. AWS only has the secret's hash. The secret is in the Mac's Keychain, and in a list in your iCloud Drive that the shortcut reads. Someone who steals it can cost you server hours, but can't get into the server. AWS keeps a log of the starts for 30 days.
 - **Rules with tests.** The network rules carry their own tests. Tailscale runs them before it accepts a change, and refuses the change if one fails.
 - **No overwriting.** `tailnet.py apply` stops if someone changed the rules after it read them.
@@ -358,4 +385,6 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | `FAIL  it looked for updates in the last 3 days`, or `its updates worked` | Leave the server on for 15 minutes and run `server.py check` again. If it still fails, open `server.py shell` as `ubuntu` and run `journalctl -u apt-daily -u apt-daily-upgrade` |
 | Rex doesn't start for a project | Its services wait for its network. Open `server.py shell` as `ubuntu` and run `systemctl status sleipnr-network@p1` |
 | Claude doesn't come back after a pause | It probably waited at **Trust this folder?**, as described under [Daily use](#daily-use). The conversation is saved: run `claude --resume` to choose it |
+| `AWS should copy the disk every night, but didn't` | Look at the schedule in the AWS console, under EC2, **Lifecycle Manager**. If its role was changed, delete the stack `copies-dev1` and run `./sleipnr setup` |
+| `AWS could not put the copy back` | The server keeps the disk it had. Run `./sleipnr restore` again, perhaps with another copy. If you leave it, run `./sleipnr setup`, which also syncs your shared files again |
 | The server never pauses | Open `server.py shell` as `ubuntu` and run `journalctl -u sleipnr-idle`. Look for a `keep-on` file or an open terminal |

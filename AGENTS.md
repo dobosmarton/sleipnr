@@ -32,11 +32,13 @@ The AWS account uses the new AWS experience. These rules are shortened from AWS'
 
 ## Servers
 
-`./sleipnr` is the wizard for people: `setup`, `add`, `files`, `status` and `remove`. Run `status` freely. The person runs the others themselves, because they ask for sign-ins and keys. To help someone with them, use the skill in `.agents/skills/sleipnr-setup/`. Change it together with the wizard: `tests/test_skill.py` compares the two.
+`./sleipnr` is the wizard for people: `setup`, `add`, `files`, `restore`, `status` and `remove`. Run `status` freely. The person runs the others themselves, because they ask for sign-ins and keys. To help someone with them, use the skill in `.agents/skills/sleipnr-setup/`. Change it together with the wizard: `tests/test_skill.py` compares the two.
 
 `infra/server.py` creates, sets up and tests a server from a config in `private/`. Do not change a server by hand: change the code and run it again. Run `plan` and `check` freely, but ask before `apply`, `setup`, `start` and `stop`. Never make a test in `infra/scripts/check.sh` weaker to get it to pass.
 
 `infra/files.py` syncs the shared files of a project. Ask before you run it. A project's file account (`p1-files`) works without the person's confirmation, so it must never be able to do anything but exchange the files on its list. Never weaken a test in `lib/door_test.py`, and never add to `tested_file_accounts` by hand.
+
+AWS copies the disk every night if the person said yes. A copy holds every key on the server. Never read, share, put back or delete one yourself, and give no role more rights for them. An older disk brings older shared files: whatever puts one back stops the sync first and calls `start_over`, or they replace the newer ones on the Mac.
 
 `infra/wake.py` wakes a server when Rex opens. Run its `plan` freely, but ask before every other command. Never print the secret, and never give the function more rights than starting that one server.
 
@@ -51,7 +53,7 @@ In `infra/`, `wizard.py`, `server.py`, `tailnet.py`, `wake.py` and `files.py` ar
 Python scripts follow strict typing: no `Any`, Pydantic for files and API answers, frozen dataclasses inside. After a change, run all of these:
 
 ```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh .agents/skills/*/scripts/*.sh && uv run pytest
+uv run ruff check . && uv run ruff format --check . && uv run mypy infra tests && uv run shellcheck sleipnr infra/scripts/*.sh && uv run pytest
 ```
 
 Tests never reach Tailscale, AWS, GitHub or the Keychain. `tests/conftest.py` shuts out the sign-ins on this Mac, so never go around it.
