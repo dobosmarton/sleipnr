@@ -17,8 +17,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # On the same kind of computer as a server.
-  go:
+  # On the same kind of computer as a server. The Python tests replace Apple's own programs, so
+  # they run here too. GitHub often has no free Mac for a long time: see check-on-mac.yml.
+  check:
+    name: ${{ matrix.language }}
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [go, python]
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
@@ -30,21 +36,4 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: tools/*/go.sum
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: ./check go
-      - name: The whole way of a push, with real Git
-        run: uv run pytest -n auto tests/test_gatekeeper.py tests/test_door.py tests/test_saved_keys.py
-
-  # The wizard and the file sync run on a Mac.
-  python:
-    runs-on: macos-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache-dependency-path: tools/*/go.sum
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: ./check python
+      - run: ./check ${{ matrix.language }}

@@ -1,5 +1,6 @@
 """Offline tests of the wizard's command."""
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -69,9 +70,21 @@ def test_only_what_changes_something_may_open_a_sign_in_page(
     assert (contexts[0].confirm is confirm_in_browser) is opens
 
 
-def test_the_launcher_starts_the_wizard() -> None:
+@pytest.mark.parametrize(
+    ("system", "says"),
+    [("Darwin", "./sleipnr status"), ("Linux", "This wizard runs on a Mac.\n")],
+)
+def test_the_launcher_starts_the_wizard_only_on_a_mac(
+    tmp_path: Path, system: str, says: str
+) -> None:
+    (tmp_path / "uname").write_text(f"#!/bin/sh\necho {system}\n")
+    (tmp_path / "uname").chmod(0o755)
     done = subprocess.run(
-        [INFRA.parent / "sleipnr"], capture_output=True, text=True, check=False
+        [INFRA.parent / "sleipnr"],
+        env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+        capture_output=True,
+        text=True,
+        check=False,
     )
     assert done.returncode == 1
-    assert "./sleipnr status" in done.stderr
+    assert says in done.stderr
