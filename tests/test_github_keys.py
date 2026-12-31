@@ -6,9 +6,8 @@ from pathlib import Path
 
 import pytest
 from fakes import CLIENT, DEV1, FakeScreen, Repository
-from gatekeeper.key_check import NO_KEY_YET
 from lib.config_files import ConfigFiles
-from lib.key_store import NewKey, SavedKey
+from lib.key_store import NO_KEY_YET, NewKey, SavedKey
 from lib.server_config import GitHubAccount, Server, Source
 from lib.step import NotYetError
 from pydantic import SecretStr

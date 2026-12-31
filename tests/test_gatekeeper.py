@@ -11,18 +11,21 @@ from collections.abc import Generator, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from threading import Thread
+from typing import Literal
 
 import pytest
-from fakes import INFRA, FakeApi, GatePrograms, Repository
-from gatekeeper.addresses import rules_for
-from gatekeeper.door import PLACE
-from gatekeeper.messages import Wish
-from gatekeeper.push import REPOSITORY, SETTINGS
-from lib.json_shapes import as_object, look_up
+from fakes import FakeApi, Repository
+from lib.json_shapes import as_object
 
 APP = "https://github.com/me/app.git"
 OWN_BRANCH = "refs/heads/agent/fix"
 PUSH = ("push", "origin", "HEAD:agent/fix")
+# Where the program looks for its socket, and what it tells the hook of Git.
+PLACE = "SLEIPNR_GATE"
+SETTINGS = "SLEIPNR_GATE_SETTINGS"
+REPOSITORY = "SLEIPNR_GATE_REPOSITORY"
+
+type Tool = Literal["confirm_push", "list_pull_requests", "open_pull_request"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,7 +33,7 @@ class World:
     root: Path
     socket: Path
     api: FakeApi
-    programs: GatePrograms
+    program: Path
 
     @property
     def github(self) -> Path:
@@ -72,13 +75,12 @@ class World:
         facts = {"private": private, "default_branch": "main"}
         self.api.answers["GET", "/repos/me/app"] = facts
 
-    def use(self, tool: Wish, details: dict[str, object]) -> tuple[bool, str]:
+    def use(self, tool: Tool, details: dict[str, object]) -> tuple[bool, str]:
         """As the agent's program does it. Says whether it worked, and the text."""
         call = {"name": tool, "arguments": {"repository": "me/app", **details}}
         message = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": call}
         done = subprocess.run(
-            self.programs.tools,
-            cwd=INFRA,
+            [self.program, "agent-tools"],
             env={**os.environ, PLACE: str(self.socket)},
             input=json.dumps(message) + "\n",
             capture_output=True,
@@ -88,43 +90,46 @@ class World:
         result = as_object(as_object(json.loads(done.stdout))["result"])
         content = result["content"]
         assert isinstance(content, list)
-        return not result["isError"], str(look_up(content[0], "text"))
+        return not result["isError"], str(as_object(content[0])["text"])
 
     def say_yes(self, printed: str) -> dict[str, object]:
         """What the agent does with the message of git push, after you agreed."""
         found = re.search(r"\{.*\}", printed)
         assert found, printed
         question = as_object(json.loads(found[0]))
-        worked, text = self.use(Wish.CONFIRM_PUSH, question)
+        worked, text = self.use("confirm_push", question)
         assert worked, text
         return question
 
 
 @pytest.fixture
-def world(tmp_path: Path, api: FakeApi, programs: GatePrograms) -> Generator[World]:
+def world(tmp_path: Path, api: FakeApi, go_program: Path) -> Generator[World]:
     """A project whose repository is on GitHub, with one commit on main."""
     # The address of a socket can't be as long as tmp_path.
     with tempfile.TemporaryDirectory() as short, socket.socket(socket.AF_UNIX) as gate:
-        world = World(tmp_path, Path(short) / "gate", api, programs)
+        world = World(tmp_path, Path(short) / "gate", api, go_program)
         code = Repository.create(world.code.folder)
         world.github.parent.mkdir(parents=True)
         code.git("clone", "--quiet", "--bare", ".", str(world.github))
         code.git("remote", "add", "origin", APP)
-        (tmp_path / "rules").write_text(rules_for(["me/app"]))
         world.become(private=False)
-        write_helper(tmp_path / "bin/git-remote-sleipnr", programs.door)
         gate.bind(str(world.socket))
         gate.listen()
         settings = write_settings(tmp_path, api.address)
-        answer = (gate, [*programs.gate, str(settings)])
+        lead_git_to_the_gatekeeper(tmp_path, go_program)
+        answer = (gate, [str(go_program), "gate", str(settings)])
         Thread(target=answer_all, args=answer, daemon=True).start()
         yield world
 
 
-def write_helper(path: Path, door: Sequence[str]) -> None:
-    path.parent.mkdir()
-    path.write_text(f'#!/bin/sh\nPYTHONPATH={INFRA} exec {shlex.join(door)} "$@"\n')
-    path.chmod(0o755)
+def lead_git_to_the_gatekeeper(root: Path, program: Path) -> None:
+    """What setup.sh does for a project, and github.sh for its repositories."""
+    command = [str(program), "git-rules", str(root / "repositories.json")]
+    (root / "rules").write_bytes(subprocess.check_output(command))
+    helper = root / "bin/git-remote-sleipnr"
+    helper.parent.mkdir()
+    helper.write_text(f'#!/bin/sh\nexec {shlex.quote(str(program))} git-remote "$@"\n')
+    helper.chmod(0o755)
 
 
 def write_settings(root: Path, api: str) -> Path:
@@ -157,7 +162,6 @@ def answer_all(gate: socket.socket, program: Sequence[str]) -> None:
         with connection:
             subprocess.run(
                 program,
-                cwd=INFRA,
                 stdin=connection.fileno(),
                 stdout=connection.fileno(),
                 stderr=subprocess.DEVNULL,
@@ -373,8 +377,7 @@ class TestPublicRepository:
             REPOSITORY: "me/app",
         }
         done = subprocess.run(
-            world.programs.check_push,
-            cwd=INFRA,
+            [world.program, "check-push"],
             env={**os.environ, **about},
             input=lie,
             capture_output=True,
@@ -410,20 +413,20 @@ def test_the_agent_proposes_what_it_pushed(world: World) -> None:
     opened = {"number": 7, "html_url": "https://github.com/me/app/pull/7"}
     world.api.answers["POST", "/repos/me/app/pulls"] = opened
     details: dict[str, object] = {"branch": "agent/fix", "title": "Fix", "text": "Why"}
-    worked, text = world.use(Wish.OPEN_PULL_REQUEST, details)
+    worked, text = world.use("open_pull_request", details)
     assert worked, text
     assert json.loads(text)["address"] == opened["html_url"]
     (written,) = world.api.written()
     assert written.path == "/repos/me/app/pulls"
-    assert look_up(written.content, "draft") is True
+    assert as_object(written.content)["draft"] is True
 
 
 def test_the_agent_hears_why_not(world: World) -> None:
     details: dict[str, object] = {"branch": "main", "title": "Fix", "text": "Why"}
-    worked, text = world.use(Wish.OPEN_PULL_REQUEST, details)
+    worked, text = world.use("open_pull_request", details)
     assert not worked
     assert text == "main is not yours. Your branches start with agent/."
-    other = world.use(Wish.LIST_PULL_REQUESTS, {"repository": "me/other"})
+    other = world.use("list_pull_requests", {"repository": "me/other"})
     assert other == (False, "This project doesn't use me/other. It has: me/app.")
 
 
@@ -454,8 +457,7 @@ def test_a_project_that_hangs_up_early_leaves_a_short_message(world: World) -> N
         with project:
             project.sendall(b'{"do": "git-upload-pack", "repository": "me/other"}\n')
         done = subprocess.run(
-            [*world.programs.gate, str(world.root / "settings.json")],
-            cwd=INFRA,
+            [world.program, "gate", world.root / "settings.json"],
             stdin=gate.fileno(),
             stdout=gate.fileno(),
             stderr=subprocess.PIPE,

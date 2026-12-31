@@ -4,10 +4,10 @@ from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 
-from gatekeeper.key_check import NO_KEY_YET
 from lib.git import is_address
 from lib.github import repository_at
 from lib.key_store import (
+    NO_KEY_YET,
     NewKey,
     SavedKey,
     look_at_keys,

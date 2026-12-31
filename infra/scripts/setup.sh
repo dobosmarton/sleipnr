@@ -448,11 +448,6 @@ add_project() {
   echo "Project account $project is ready."
 }
 
-# The gatekeeper was in Python before. By now, nothing starts it any more.
-remove_old_gatekeeper() {
-  rm -rf "$library/gatekeeper" "$library/lib/git_sign_in.py"
-}
-
 main() {
   local server=$1 project
   shift
@@ -476,7 +471,6 @@ main() {
   install_ways_to_gatekeeper
   configure_rex "$server"
   for project in "$@"; do add_project "$project"; done
-  remove_old_gatekeeper
   # Written last: the wizard takes it as proof that all of the above is done.
   echo "$SETUP_ID" > /etc/sleipnr/setup
 }

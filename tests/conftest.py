@@ -6,7 +6,7 @@ from collections.abc import Generator
 from pathlib import Path
 
 import pytest
-from fakes import INFRA, FakeApi, FakeGitHub, GatePrograms
+from fakes import INFRA, FakeApi, FakeGitHub
 
 REFUSE = '#!/bin/bash\necho "a test asked the real gh: $*" >&2\nexit 1\n'
 
@@ -48,10 +48,3 @@ def go_program(tmp_path_factory: pytest.TempPathFactory) -> Path:
     build = ["go", "build", "-o", str(program), "./cmd/sleipnr-server"]
     subprocess.run(build, cwd=INFRA.parent, check=True)
     return program
-
-
-@pytest.fixture(params=["python", "go"])
-def programs(request: pytest.FixtureRequest) -> GatePrograms:
-    if request.param == "python":
-        return GatePrograms.in_python()
-    return GatePrograms.in_go(request.getfixturevalue("go_program"))

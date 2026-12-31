@@ -204,6 +204,14 @@ func TestAWrongClaimAboutTheBranchIsRefused(t *testing.T) {
 	expectError(t, p.decide(first, own), "changed on GitHub in the meantime")
 }
 
+// The hook looks for itself, and doesn't count on whoever started it.
+func TestTheHookKnowsOnlyTheRepositoriesOfTheProject(t *testing.T) {
+	t.Parallel()
+	p := newProject(t, true)
+	err := CheckPush(t.Context(), p.settings, "me/other", strings.NewReader(""))
+	expectError(t, err, "This project doesn't use me/other")
+}
+
 func TestAPublicRepositoryNeedsYourYes(t *testing.T) {
 	t.Parallel()
 	p := newProject(t, false)

@@ -6,7 +6,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fakes import CLIENT, Answer, FakeApi, FakeGitHub, FakeScreen, open_repository
-from gatekeeper.key_check import GitHub, check_key, other_private_repositories
+from lib.key_check import GitHub, check_key, other_private_repositories
 from steps import ask_for_key as asking
 from steps.ask_for_key import NAME_LENGTH, Need, ask_for_key, page_for
 

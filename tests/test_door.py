@@ -4,18 +4,15 @@ import os
 import subprocess
 from pathlib import Path
 
-from fakes import INFRA, GatePrograms
-
 
 def test_git_reads_a_repository_that_only_starts_the_same(
-    tmp_path: Path, programs: GatePrograms
+    tmp_path: Path, go_program: Path
 ) -> None:
     git = tmp_path / "git"
     git.write_text('#!/bin/sh\necho "$@"\n')
     git.chmod(0o755)
     done = subprocess.run(
-        [*programs.door, "origin", "me/app:-two.git"],
-        cwd=INFRA,
+        [go_program, "git-remote", "origin", "me/app:-two.git"],
         env={**os.environ, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
         capture_output=True,
         text=True,

@@ -1,7 +1,4 @@
-"""How Git gets the sign-in for one repository on GitHub, without saving it anywhere.
-
-The gatekeeper on the server also uses this file, so it needs nothing but Python itself.
-"""
+"""How Git gets the sign-in for one repository on GitHub, without saving it anywhere."""
 
 from typing import Final
 

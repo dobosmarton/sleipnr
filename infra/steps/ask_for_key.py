@@ -1,19 +1,15 @@
 """The question for a key with which a project can work on one repository on GitHub."""
 
 import re
-from collections.abc import Generator
-from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date
 from typing import Final
 from urllib.parse import urlencode
 
-from gatekeeper.key_check import check_key, other_private_repositories
-from gatekeeper.messages import GateError
 from lib.common import InfraError
 from lib.git_sign_in import HOST
 from lib.github import lasting_sign_in
-from lib.json_shapes import ShapeError
+from lib.key_check import check_key, other_private_repositories
 from lib.progress import working
 from lib.screen import Screen
 from lib.server_config import GitHubAccount
@@ -27,6 +23,7 @@ WORKS_FOR_DAYS: Final = 90
 # GitHub takes no longer name. The day keeps a new key apart from the one it replaces.
 NAME_LENGTH: Final = 40
 DAY_LENGTH: Final = len(" 2027-03-30")
+ASKING: Final = "Asking GitHub what the key opens"
 
 LIMITED: Final = "key"
 FULL: Final = "gh"
@@ -119,7 +116,7 @@ def _limited_key(screen: Screen, need: Need, answer: str) -> SecretStr:
         raise KeyProblemError(
             f"The key was not saved, because {problem}. {_way_out(need)}"
         )
-    with _asking_github():
+    with working(ASKING):
         others = other_private_repositories(answer, need.repository)
     if others and not screen.confirm(
         f"This key also opens {others} other private repositories, and it should open "
@@ -130,18 +127,9 @@ def _limited_key(screen: Screen, need: Need, answer: str) -> SecretStr:
 
 
 def _problem_on_github(need: Need, key: str) -> str:
-    with _asking_github():
+    with working(ASKING):
         found = check_key(key, need.repository)
     return need.wrong_owner(found.login) or found.problem
-
-
-@contextmanager
-def _asking_github() -> Generator[None]:
-    try:
-        with working("Asking GitHub what the key opens"):
-            yield
-    except (GateError, ShapeError) as error:
-        raise InfraError(str(error)) from error
 
 
 def _way_out(need: Need) -> str:

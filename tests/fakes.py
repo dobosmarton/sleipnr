@@ -4,7 +4,6 @@ import json
 import os
 import re
 import subprocess
-import sys
 from collections.abc import Generator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -13,15 +12,12 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from itertools import pairwise
 from pathlib import Path
 from threading import Thread
-from types import MappingProxyType
 from urllib.parse import parse_qs
 
-from gatekeeper.github_api import GitHubApi
-from gatekeeper.key_check import EXPIRES
-from gatekeeper.settings import Settings
 from lib.aws import AwsError
 from lib.common import read_config
 from lib.devices import Device, Tailnet
+from lib.key_check import EXPIRES
 from lib.server_config import GitHubAccount, Server
 from lib.tailnet_rules import Config
 
@@ -417,7 +413,6 @@ class Answer:
 
 
 NOT_FOUND = Answer({"message": "Not Found"}, 404)
-ONE_REPOSITORY = MappingProxyType({"me/app": "app"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -470,41 +465,6 @@ class FakeApi:
         return [one for one in self.asked if one.method != "GET"]
 
 
-@dataclass(frozen=True, slots=True)
-class GatePrograms:
-    """How a server starts the parts of the gatekeeper. There are two versions of it, and the
-    same tests check both: today's in Python, and the one in Go that will replace it.
-    """
-
-    gate: tuple[str, ...]
-    check_push: tuple[str, ...]
-    door: tuple[str, ...]
-    tools: tuple[str, ...]
-    saved_keys: tuple[str, ...]
-
-    @classmethod
-    def in_python(cls) -> "GatePrograms":
-        python = (sys.executable, "-m")
-        check_push = "import sys; from gatekeeper.push import main; sys.exit(main())"
-        return cls(
-            gate=(*python, "gatekeeper.gate"),
-            check_push=(sys.executable, "-c", check_push),
-            door=(*python, "gatekeeper.door"),
-            tools=(*python, "gatekeeper.mcp"),
-            saved_keys=(sys.executable, "-sP", "-m", "gatekeeper.key_check"),
-        )
-
-    @classmethod
-    def in_go(cls, program: Path) -> "GatePrograms":
-        return cls(
-            gate=(str(program), "gate"),
-            check_push=(str(program), "check-push"),
-            door=(str(program), "git-remote"),
-            tools=(str(program), "agent-tools"),
-            saved_keys=(str(program), "saved-keys"),
-        )
-
-
 def open_repository(api: FakeApi, repository: str, login: str = "me") -> None:
     """To every key: it can change this one, and opens no other that is private."""
     ends = Answer({"login": login}, expires="2027-03-30")
@@ -512,25 +472,6 @@ def open_repository(api: FakeApi, repository: str, login: str = "me") -> None:
     api.answers["GET", "/user/repos"] = [{"full_name": repository}]
     api.answers["GET", f"/repos/{repository}"] = {}
     api.answers["GET", f"/{repository}.git/info/refs"] = "refs"
-
-
-def gate_settings(
-    root: Path, api: str, repositories: Mapping[str, str] = ONE_REPOSITORY
-) -> Settings:
-    """For tests that ask only GitHub."""
-    return Settings(
-        github=api,
-        api=api,
-        state=root,
-        keys=root,
-        work=root,
-        shared_list=root / "none",
-        repositories=repositories,
-    )
-
-
-def open_api(root: Path, api: str, repository: str = "me/app") -> GitHubApi:
-    return GitHubApi(gate_settings(root, api), repository)
 
 
 def _as_sent(content: object, query: str) -> bytes:

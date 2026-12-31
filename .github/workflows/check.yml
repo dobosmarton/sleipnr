@@ -32,7 +32,7 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: ./check go
       - name: The whole way of a push, with real Git
-        run: uv run pytest -n auto tests/test_gatekeeper.py tests/test_door.py tests/test_key_check.py
+        run: uv run pytest -n auto tests/test_gatekeeper.py tests/test_door.py tests/test_saved_keys.py
 
   # The wizard and the file sync run on a Mac.
   python:

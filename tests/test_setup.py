@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 from fakes import INFRA, shell_function
-from gatekeeper.settings import read_settings
 from lib import server_program
 from lib.servers import RECEIVE_PROGRAM, SETUP_FOLDER
 
@@ -234,9 +233,7 @@ def test_the_gatekeeper_understands_its_settings(
     """Nobody has named a repository yet, so there is no key to look at."""
     file = tmp_path / "settings.json"
     file.write_text("\n".join(written_to("$settings/settings.json")))
-    settings = read_settings(file)
-    assert settings.github == "https://github.com"
-    assert settings.repositories == {}
+    assert json.loads(file.read_text())["github"] == "https://github.com"
     look = [str(go_program), "saved-keys", "p1", str(file)]
     done = subprocess.run(look, capture_output=True, text=True, check=False)
     assert (done.returncode, done.stdout, done.stderr) == (0, "", "")

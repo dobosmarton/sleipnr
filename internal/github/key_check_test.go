@@ -34,6 +34,16 @@ func TestAKeyWithoutALastDayIsGoodToo(t *testing.T) {
 	}
 }
 
+// Otherwise the key of anybody could pass as yours.
+func TestAnOwnerThatIsMissingIsNoProperAnswer(t *testing.T) {
+	for _, said := range []any{anything{}, anything{"login": ""}, anything{"login": 7}, "<html>"} {
+		fake, site := siteWithKey(t)
+		fake.Set("GET /user", said)
+		_, err := CheckKey(t.Context(), site, "me/app", key)
+		expectError(t, err, "no proper answer")
+	}
+}
+
 func TestGitAndTheInterfaceForProgramsGetTheKeyInTheirOwnWay(t *testing.T) {
 	fake, site := siteWithKey(t)
 	if _, err := CheckKey(t.Context(), site, "me/app", key); err != nil {

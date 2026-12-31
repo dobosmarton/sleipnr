@@ -323,7 +323,6 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves a key for one of them |
 | [`scripts/look_at_keys.sh`](scripts/look_at_keys.sh) | Runs on the server: tells the wizard whether these keys still work |
 | [`sleipnr-server`](../cmd/sleipnr-server) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.go`](../internal/gate/rules.go) says what they may do. Setup builds it on the Mac with Go |
-| [`gatekeeper/`](gatekeeper) | The version before, in Python. The wizard still uses its [`key_check.py`](gatekeeper/key_check.py) |
 
 ## How it protects you
 

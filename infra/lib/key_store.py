@@ -23,6 +23,8 @@ from lib.servers import read_script
 CONNECT: Final = (
     f'GIT_TERMINAL_PROMPT=0 git ls-remote "https://{HOST}/$1.git" > /dev/null'
 )
+# The program on the server says the same about a repository that has no key.
+NO_KEY_YET: Final = "there is none yet"
 
 
 class KeyStoreError(InfraError):
