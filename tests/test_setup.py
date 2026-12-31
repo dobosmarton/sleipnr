@@ -6,9 +6,9 @@ import subprocess
 import sys
 from pathlib import Path
 
-from fakes import INFRA, shell_function
+from fakes import DEV1, INFRA, shell_function
 from lib import server_program
-from lib.servers import RECEIVE_PROGRAM, SETUP_FOLDER
+from lib.servers import RECEIVE_PROGRAM, SETUP_FOLDER, setup_script
 
 SETUP = (INFRA / "scripts/setup.sh").read_text()
 
@@ -227,12 +227,29 @@ def test_the_gatekeeper_has_no_way_around_the_list() -> None:
     assert "CapabilityBoundingSet=CAP_DAC_READ_SEARCH" in GATEKEEPER
 
 
+def settings_of_the_gatekeeper(banned_words: list[str]) -> str:
+    """What the shell makes of the text in setup.sh, with the words from the config."""
+    server = DEV1.model_copy(update={"banned_words": {"p1": banned_words}})
+    script, _ = setup_script(server)
+    # The old bash of macOS has no lists with names. It takes p1 for 0, and that works too.
+    (words,) = re.findall(r"^BANNED_WORDS\[p1\]=.*$", script, re.MULTILINE)
+    text = "\n".join(written_to("$settings/settings.json"))
+    places = "project=p1 settings=/settings state=/state"
+    command = f"{words}\n{places}\ncat << JSON\n{text}\nJSON"
+    return subprocess.check_output(["bash", "-c", command], text=True)
+
+
+def test_banned_words_arrive_as_they_are_in_the_config() -> None:
+    words = ["robot", "it's $HOME", 'a "b" \\ `c`', "ä"]
+    assert json.loads(settings_of_the_gatekeeper(words))["banned_words"] == words
+
+
 def test_the_gatekeeper_understands_its_settings(
     tmp_path: Path, go_program: Path
 ) -> None:
     """Nobody has named a repository yet, so there is no key to look at."""
     file = tmp_path / "settings.json"
-    file.write_text("\n".join(written_to("$settings/settings.json")))
+    file.write_text(settings_of_the_gatekeeper([]))
     assert json.loads(file.read_text())["github"] == "https://github.com"
     look = [str(go_program), "saved-keys", "p1", str(file)]
     done = subprocess.run(look, capture_output=True, text=True, check=False)

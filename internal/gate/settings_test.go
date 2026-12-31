@@ -1,6 +1,8 @@
 package gate
 
 import (
+	"encoding/json/v2"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -52,12 +54,28 @@ func TestOnlyTheRepositoriesOfTheProject(t *testing.T) {
 	}
 }
 
-func TestSettingsThatAreNotCompleteStopEverything(t *testing.T) {
+func TestDamagedSettingsStopEverything(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "settings.json")
-	for _, text := range []string{"", "{}", `{"github": "x"}`} {
+	for _, text := range []string{"", "{", "[]"} {
 		write(t, path, text)
 		if _, err := readSettings(path); err == nil {
 			t.Errorf("%q passed", text)
+		}
+	}
+}
+
+func TestEverySettingHasToBeThere(t *testing.T) {
+	path := writeSettings(t, t.TempDir(), "x", "x")
+	var complete anything
+	noError(t, readJSON(path, &complete))
+	for name := range complete {
+		partly := maps.Clone(complete)
+		delete(partly, name)
+		text, err := json.Marshal(partly)
+		noError(t, err)
+		write(t, path, string(text))
+		if _, err := readSettings(path); err == nil {
+			t.Errorf("it doesn't miss %s", name)
 		}
 	}
 }

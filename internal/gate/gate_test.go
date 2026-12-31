@@ -36,7 +36,7 @@ func TestGitCanNotReachTheRealGitHub(t *testing.T) {
 	expectError(t, copyOf.refresh(t.Context()), "transport 'https' not allowed")
 }
 
-// newSettings is a project with me/app and me/new, and a key for me/app.
+// newSettings is a project with me/app and me/new, and a key for me/app. No commit may say "robot".
 func newSettings(t *testing.T, address string) *settings {
 	t.Helper()
 	s, err := readSettings(writeSettings(t, t.TempDir(), address, address))
@@ -49,9 +49,9 @@ func writeSettings(t *testing.T, root, github, api string) (path string) {
 	in := func(name string) string { return filepath.Join(root, name) }
 	write(t, in("keys/me@app"), madeUp+"\n")
 	write(t, in("repositories"), `{"me/app": "app", "me/new": "new"}`)
-	text, err := json.Marshal(map[string]string{
+	text, err := json.Marshal(anything{
 		"github": github, "api": api, "state": in("state"), "keys": in("keys"), "work": in("work"),
-		"shared_list": in("shared"), "repositories": in("repositories"),
+		"shared_list": in("shared"), "repositories": in("repositories"), "banned_words": []string{"robot"},
 	})
 	noError(t, err)
 	write(t, in("settings.json"), string(text))

@@ -21,6 +21,7 @@ def look(program: Path, root: Path, api: str) -> subprocess.CompletedProcess[str
         **dict.fromkeys(("state", "keys", "work", "shared_list"), str(root)),
         **dict.fromkeys(("github", "api"), api),
         "repositories": str(repositories),
+        "banned_words": [],
     }
     (root / "settings.json").write_text(json.dumps(settings))
     return subprocess.run(

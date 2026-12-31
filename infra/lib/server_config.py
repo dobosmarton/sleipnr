@@ -1,7 +1,7 @@
 """The config file of one client's server, shared by all commands."""
 
 from pathlib import Path
-from typing import Final, Literal, Self
+from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -87,6 +87,10 @@ class Source(BaseModel):
         return Shared(to_server, tuple(self.shared_files), copies)
 
 
+# One word, or several in a row. Without a letter or digit, every message would have it.
+type BannedWord = Annotated[str, Field(pattern=r"[\p{L}\p{N}]")]
+
+
 class Server(BaseModel):
     """One server. Changing its image or disk size later would replace it."""
 
@@ -104,6 +108,8 @@ class Server(BaseModel):
     sources: dict[ProjectName, list[Source]] = {}
     # One for each project, because clients can know you under different accounts.
     github: dict[ProjectName, AccountChoice] = {}
+    # Words that commit messages may not have. The gatekeeper refuses a push with one.
+    banned_words: dict[ProjectName, list[BannedWord]] = {}
     # Whether AWS copies the disk every night. Empty until you were asked.
     nightly_copies: bool | None = None
     # Your full sign-in, for what creates a role: the access, wake and copies stacks. Also
