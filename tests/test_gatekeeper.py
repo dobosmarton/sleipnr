@@ -146,7 +146,6 @@ def write_settings(root: Path, api: str) -> Path:
         "work": str(root / "work"),
         "shared_list": str(root / "shared.json"),
         "repositories": str(root / "repositories.json"),
-        "banned_words": ["robot"],
     }
     (root / "repositories.json").write_text(json.dumps({"me/app": "app"}))
     (root / "settings.json").write_text(json.dumps(settings))
@@ -234,16 +233,6 @@ class TestPrivateRepository:
         done = world.git(*PUSH)
         assert "Only a person changes what GitHub runs" in done.stderr
         assert OWN_BRANCH not in world.on_github()
-
-    def test_a_message_with_a_banned_word_has_to_change(self, world: World) -> None:
-        world.commit("a.txt")
-        amend = ("commit", "--quiet", "--amend", "--message")
-        world.code.git(*amend, "Add a\n\nCo-Authored-By: Robot <robot@example.com>")
-        refused = world.git(*PUSH)
-        assert "doesn't want some words in commit messages" in refused.stderr
-        assert OWN_BRANCH not in world.on_github()
-        world.code.git(*amend, "Add a")
-        assert world.git(*PUSH).returncode == 0
 
     def test_a_merge_can_not_hide_a_change(self, world: World) -> None:
         world.code.git("switch", "--quiet", "--create", "agent/fix")

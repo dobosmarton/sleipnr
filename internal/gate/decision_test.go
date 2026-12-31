@@ -67,12 +67,6 @@ func (p project) commit(name, contents string) {
 	p.git(p.code, "commit", "--quiet", "--message", "Change "+name)
 }
 
-// say makes a commit that changes nothing.
-func (p project) say(message string) {
-	p.t.Helper()
-	p.git(p.code, "commit", "--quiet", "--allow-empty", "--message", message)
-}
-
 // publish is what others do, without the gatekeeper.
 func (p project) publish(branches ...string) {
 	p.t.Helper()
@@ -127,11 +121,6 @@ func TestWhatTheAgentMayPush(t *testing.T) {
 	for name, change := range map[string]func(project){
 		"a new branch": func(p project) { p.commit("a.txt", "new") },
 		"a private file, because this repository is private": func(p project) { p.commit(".env", "KEY=12345") },
-		"a banned word that GitHub has already": func(p project) {
-			p.say("Add a robot")
-			p.publish("main")
-			p.commit("a.txt", "new")
-		},
 		"more commits": func(p project) {
 			p.switchTo("--create", "agent/fix")
 			p.commit("a.txt", "new")
@@ -189,10 +178,6 @@ func TestWhatTheAgentMayNotPush(t *testing.T) {
 			p.commit(workflow, "old")
 			p.git(p.code, "rev-parse", "--verify", "HEAD^2")
 		},
-		"doesn't want some words in commit messages": func(p project) {
-			p.say("Fix it\n\nCo-Authored-By: Robot <robot@example.com>")
-			p.commit("a.txt", "new")
-		},
 		"more than two branches": func(p project) {
 			for _, name := range []string{"one", "two", "agent/fix"} {
 				p.switchTo("--create", name, "main")
@@ -218,16 +203,6 @@ func TestWhatTheAgentMayNotPush(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestTheAgentHearsAllReasonsAtOnce(t *testing.T) {
-	t.Parallel()
-	p := newProject(t, true)
-	p.commit(workflow, "new")
-	p.say("Ask the robot")
-	err := p.push(own)
-	expectError(t, err, "Only a person changes what GitHub runs")
-	expectError(t, err, "(robot)")
 }
 
 // Otherwise a new branch could pass as an old one, and you wouldn't be asked.

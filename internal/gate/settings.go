@@ -32,8 +32,6 @@ type settings struct {
 	SharedList string `json:"shared_list"`
 	// The list of the project's repositories. github.sh saves it.
 	Repositories string `json:"repositories"`
-	// Words that you don't want in commit messages. The list can be empty, but not left out.
-	BannedWords []string `json:"banned_words"`
 
 	// Such as "me/app", and the folder in Work that has its code.
 	folders map[string]string
@@ -47,7 +45,7 @@ func readSettings(path string) (*settings, error) {
 	all := []string{
 		found.GitHub, found.API, found.State, found.Keys, found.Work, found.SharedList, found.Repositories,
 	}
-	if slices.Contains(all, "") || found.BannedWords == nil {
+	if slices.Contains(all, "") {
 		return nil, fmt.Errorf("%s leaves something out", path)
 	}
 	// A project that doesn't use GitHub has no list.

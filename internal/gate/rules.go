@@ -19,8 +19,8 @@ const (
 	ofTheAgent = "agent/"
 	// GitHub runs what is in here, with rights that the agent doesn't have.
 	workflows = ".github/workflows"
-	// A shared folder can have thousands of files, and a branch hundreds of commits.
-	mostShown = 20
+	// A shared folder can have thousands of files.
+	mostFilesShown = 20
 )
 
 // change is one line of a push. An ID of only zeros means that there is nothing.
@@ -35,12 +35,6 @@ func (c change) isDeletion() bool { return isNothing(c.new) }
 func (c change) branch() string   { return strings.TrimPrefix(c.ref, branches) }
 
 func isNothing(id string) bool { return strings.Trim(id, "0") == "" }
-
-// message is what a commit says about itself.
-type message struct {
-	commit string
-	text   string
-}
 
 // question is what you say yes to. The gatekeeper lets through exactly this and nothing else.
 type question struct {
@@ -90,49 +84,6 @@ func checkPaths(paths []string) error {
 	return protocol.Refuse("Only a person changes what GitHub runs: %s.", strings.Join(found, ", "))
 }
 
-// checkMessages has the reason if a new commit says a word that you don't want there. It is for an
-// agent that forgets this. One that wants to can still write the word in another way.
-func checkMessages(messages []message, banned []string) error {
-	var found []string
-	for _, one := range messages {
-		if said := bannedIn(one.text, banned); len(said) > 0 {
-			found = append(found, fmt.Sprintf("%s (%s)", one.commit, strings.Join(said, ", ")))
-		}
-	}
-	if len(found) == 0 {
-		return nil
-	}
-	return protocol.Refuse("The person you work for doesn't want some words in commit messages, and these commits "+
-		"have them: %s. Change the messages, then push again. GitHub doesn't have these commits yet, so you can.",
-		strings.Join(shown(found), ", "))
-}
-
-func bannedIn(text string, banned []string) []string {
-	var found []string
-	for _, word := range banned {
-		if mentions(text, word) {
-			found = append(found, word)
-		}
-	}
-	return found
-}
-
-// mentions compares whole words, and capitals don't matter. So "word" is in "Word.md" and in
-// "word-like", but not in "password".
-func mentions(text, word string) bool {
-	said, wanted := wordsIn(text), wordsIn(word)
-	for start := range len(said) - len(wanted) + 1 {
-		if slices.EqualFunc(said[start:start+len(wanted)], wanted, strings.EqualFold) {
-			return true
-		}
-	}
-	return false
-}
-
-func wordsIn(text string) []string {
-	return strings.FieldsFunc(text, func(sign rune) bool { return !unicode.IsLetter(sign) && !unicode.IsNumber(sign) })
-}
-
 // isRunByGitHub is also true for a link that stands in for one of the two folders.
 func isRunByGitHub(path string) bool {
 	return path == ".github" || path == workflows || strings.HasPrefix(path, workflows+"/")
@@ -179,13 +130,13 @@ func questionsAbout(changes []change) []question {
 	return questions
 }
 
-func shown(all []string) []string {
-	names := make([]string, 0, len(all))
-	for _, one := range slices.Sorted(slices.Values(all)) {
-		names = append(names, readable(one))
+func shown(files []string) []string {
+	names := make([]string, 0, len(files))
+	for _, file := range slices.Sorted(slices.Values(files)) {
+		names = append(names, readable(file))
 	}
-	if more := len(names) - mostShown; more > 0 {
-		return append(names[:mostShown], fmt.Sprintf("and %d more", more))
+	if more := len(names) - mostFilesShown; more > 0 {
+		return append(names[:mostFilesShown], fmt.Sprintf("and %d more", more))
 	}
 	return names
 }

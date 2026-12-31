@@ -51,35 +51,6 @@ func TestOnlyTheWorkflowsThemselvesAreOutOfBounds(t *testing.T) {
 	}
 }
 
-func TestABannedWordCountsHoweverItIsWritten(t *testing.T) {
-	for _, text := range []string{
-		"Robot", "Ask the ROBOT.", "Fix\n\nHelped-By: robot <robot@example.com>", "Change robot.md", "robot_arm", "robot's",
-	} {
-		expectError(t, checkMessages([]message{{"abc1234", text}}, []string{"other", "robot"}), "abc1234 (robot)")
-	}
-}
-
-func TestALongerWordIsAnotherOne(t *testing.T) {
-	for _, text := range []string{"", "Add robots", "Fix the microrobot", "Add robot2", "ro bot"} {
-		noError(t, checkMessages([]message{{"abc1234", text}}, []string{"robot"}))
-	}
-}
-
-func TestSeveralWordsCountOnlyTogether(t *testing.T) {
-	banned := []string{"made with robot"}
-	expectError(t, checkMessages([]message{{"abc1234", "Fix\n\nMade with\n[Robot](x)"}}, banned), "(made with robot)")
-	noError(t, checkMessages([]message{{"abc1234", "Made robot with care"}, {"def5678", "with robot"}}, banned))
-}
-
-func TestWithoutBannedWordsAMessageCanSayAnything(t *testing.T) {
-	noError(t, checkMessages([]message{{"abc1234", "robot"}}, nil))
-}
-
-func TestTheAgentHearsWhichCommitsSayWhat(t *testing.T) {
-	messages := []message{{"ccc", "robot and arm"}, {"bbb", "fine"}, {"aaa", "arm"}}
-	expectError(t, checkMessages(messages, []string{"arm", "robot"}), "have them: aaa (arm), ccc (arm, robot).")
-}
-
 func TestPullRequestsComeFromTheAgentsOwnBranches(t *testing.T) {
 	noError(t, checkSource("agent/fix"))
 	expectError(t, checkSource("main"), "is not yours")
@@ -117,11 +88,11 @@ func TestANameCanNotChangeHowTheTextAroundItLooks(t *testing.T) {
 
 func TestALongListSaysHowManyAreLeftOut(t *testing.T) {
 	var names []string
-	for number := range mostShown + 5 {
+	for number := range mostFilesShown + 5 {
 		names = append(names, fmt.Sprintf("%03d", number))
 	}
 	found := shown(names)
-	if len(found) != mostShown+1 || found[mostShown] != "and 5 more" {
+	if len(found) != mostFilesShown+1 || found[mostFilesShown] != "and 5 more" {
 		t.Errorf("got %q", found)
 	}
 }

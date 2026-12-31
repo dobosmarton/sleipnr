@@ -108,15 +108,6 @@ class TestSetUp:
         monkeypatch.setattr(server_program, "fingerprint", lambda: "another one")
         assert servers.setup_script(DEV1)[1] != before
 
-    def test_a_list_for_the_server_keeps_its_texts(self) -> None:
-        lines = servers.shell_list("WORDS", {"p1": "a b", "p2": "$HOME"})
-        assert lines == "declare -A WORDS\nWORDS[p1]='a b'\nWORDS[p2]='$HOME'\n"
-
-    def test_another_banned_word_needs_a_new_setup(self) -> None:
-        _, before = servers.setup_script(DEV1)
-        words = {"banned_words": {"p1": ["robot"]}}
-        assert servers.setup_script(DEV1.model_copy(update=words))[1] != before
-
 
 class TestConnect:
     def test_a_connected_project_needs_no_sign_in(

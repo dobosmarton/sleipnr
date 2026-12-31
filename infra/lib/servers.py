@@ -1,7 +1,6 @@
 """Creating, connecting, testing and pausing one client's server."""
 
 import hashlib
-import json
 import shlex
 import tempfile
 from collections.abc import Callable
@@ -241,12 +240,6 @@ def programs() -> dict[str, str]:
     return {"exchange.py": read_script("exchange.py"), **found}
 
 
-def shell_list(name: str, texts: dict[str, str]) -> str:
-    """A list for the shell on the server, where each text has a name."""
-    lines = [f"{name}[{key}]={shlex.quote(text)}\n" for key, text in texts.items()]
-    return "".join([f"declare -A {name}\n", *lines])
-
-
 def setup_script(server: Server) -> tuple[str, str]:
     """The script for the server, and an ID that changes with everything it does."""
     parts = {
@@ -256,18 +249,9 @@ def setup_script(server: Server) -> tuple[str, str]:
         "FILE_DOOR": read_script("file_door.py"),
     }
     values = "".join(f"{name}={shlex.quote(text)}\n" for name, text in parts.items())
-    banned_words = {
-        project: json.dumps(server.banned_words.get(project, []))
-        for project in server.projects
-    }
-    script = "".join(
-        [
-            values,
-            shell_list("PROGRAMS", programs()),
-            shell_list("BANNED_WORDS", banned_words),
-            read_script("setup.sh"),
-        ]
-    )
+    for name, text in programs().items():
+        values += f"PROGRAMS[{name}]={shlex.quote(text)}\n"
+    script = f"declare -A PROGRAMS\n{values}{read_script('setup.sh')}"
     code = server_program.fingerprint()
     described = "\0".join([script, code, server.name, *server.projects])
     setup_id = hashlib.sha256(described.encode()).hexdigest()[:16]

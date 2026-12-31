@@ -157,22 +157,6 @@ func (m *mirror) pathsIn(ctx context.Context, c change) ([]string, error) {
 	return slices.Compact(paths), nil
 }
 
-// newMessages is what the new commits say about themselves.
-func (m *mirror) newMessages(ctx context.Context, c change) ([]message, error) {
-	log, err := m.git(ctx, "log", "-z", "--format=%h %B", c.new, "--not", "--all")
-	if err != nil {
-		return nil, err
-	}
-	var messages []message
-	// The last one ends with this sign too, and nothing comes after it.
-	for one := range strings.SplitSeq(log, "\x00") {
-		if commit, text, isMessage := strings.Cut(one, " "); isMessage {
-			messages = append(messages, message{commit, text})
-		}
-	}
-	return messages, nil
-}
-
 func (m *mirror) newFiles(ctx context.Context, c change) ([]newFile, error) {
 	objects, err := m.git(ctx, "rev-list", "--objects", c.new, "--not", "--all")
 	if err != nil {

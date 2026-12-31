@@ -276,8 +276,7 @@ add_command() {
 }
 
 # The gatekeeper stands between a project and GitHub. It has an account of its own, so that the
-# project can't read its key. BANNED_WORDS comes from the config file, as JSON: see setup_script in
-# lib/servers.py.
+# project can't read its key.
 add_gatekeeper() {
   local project=$1 account=$1-github
   local settings=/etc/sleipnr/github/$project state=/var/lib/sleipnr/github/$project
@@ -293,8 +292,7 @@ add_gatekeeper() {
   "keys": "$settings/keys",
   "work": "/home/$project/work",
   "shared_list": "/etc/sleipnr/files/$project.json",
-  "repositories": "$settings/repositories.json",
-  "banned_words": ${BANNED_WORDS[$project]}
+  "repositories": "$settings/repositories.json"
 }
 JSON
   start_gatekeeper "$project" "$account" "$settings" "$state"

@@ -70,7 +70,7 @@ func (p *push) letThrough(ctx context.Context) error {
 	if err := p.checkEach(checkName); err != nil {
 		return err
 	}
-	if err := p.checkEach(func(c change) error { return p.checkCommits(ctx, c) }); err != nil {
+	if err := p.checkEach(func(c change) error { return p.checkContents(ctx, c) }); err != nil {
 		return err
 	}
 	if err := p.checkForEveryone(ctx); err != nil {
@@ -96,15 +96,7 @@ func (p *push) checkEach(check func(change) error) error {
 	return errors.Join(reasons...)
 }
 
-func (p *push) checkCommits(ctx context.Context, c change) error {
-	if err := p.checkHistory(ctx, c); err != nil {
-		return err
-	}
-	return p.checkContents(ctx, c)
-}
-
-// checkHistory has the reason if the new commits don't fit to what GitHub has.
-func (p *push) checkHistory(ctx context.Context, c change) error {
+func (p *push) checkContents(ctx context.Context, c change) error {
 	agrees, err := p.mirror.agreesAbout(ctx, c)
 	if err != nil {
 		return err
@@ -126,20 +118,11 @@ func (p *push) checkHistory(ctx context.Context, c change) error {
 	if many {
 		return mergesTooMany(c)
 	}
-	return nil
-}
-
-// checkContents has all reasons against what the new commits change and say.
-func (p *push) checkContents(ctx context.Context, c change) error {
 	paths, err := p.mirror.pathsIn(ctx, c)
 	if err != nil {
 		return err
 	}
-	messages, err := p.mirror.newMessages(ctx, c)
-	if err != nil {
-		return err
-	}
-	return errors.Join(checkPaths(paths), checkMessages(messages, p.settings.BannedWords))
+	return checkPaths(paths)
 }
 
 // checkForEveryone has the reason if a public repository can't have this, or not yet.
