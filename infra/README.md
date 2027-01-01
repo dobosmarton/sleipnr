@@ -36,7 +36,7 @@ The wizard offers to install the AWS CLI, Tailscale and Rex if they are missing.
 
 **Time:** about half an hour the first time.
 
-**Cost** in Stockholm on 23 December 2026, before VAT: about $20 a month for 8 hours on 22 days, and about $61 if the server never stops. A paused server costs only its disk, about $6.70 a month. Nightly copies of the disk are extra, about $1 a month for 20 GB of copies. The wizard shows the current price and asks before it creates anything that costs money.
+**Cost** in Stockholm on 23 December 2026, before VAT: about $20 a month for 8 hours on 22 days, and about $61 if the server never stops. A paused server costs only its disk, about $6.70 a month. Nightly copies of the disk are extra, about $2 a month for 40 GB of copies and $5 for 100 GB. They also hold what you deleted, so they are bigger than your files. The wizard shows the current price and asks before it creates anything that costs money.
 
 If your AWS project has a spend limit, keep it above what the server can cost in a month. Shortly before the limit is reached, AWS refuses to start servers, so a paused one stays off.
 

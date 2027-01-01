@@ -12,8 +12,9 @@ from lib.server_config import Server
 # AWS has this list in a few regions only. It covers all regions.
 PRICE_LIST_REGION: Final = "us-east-1"
 HOURS_PER_MONTH: Final = 730
-# For an example of what copies of a disk cost.
-EXAMPLE_GB: Final = 20
+# What the copies of a disk can take together, after quiet nights and after busy ones.
+LITTLE_GB: Final = 40
+MUCH_GB: Final = 100
 
 
 class Price(BaseModel):
@@ -102,8 +103,8 @@ def describe_copy_price(aws: RunAws, server: Server) -> str:
         {"productFamily": "Storage Snapshot", "regionCode": server.region},
     )
     return (
-        f"AWS charges ${gb_month:.4f} a month for each GB. The first copy takes the space "
-        "that is in use, and each later one only what changed. If that is "
-        f"{EXAMPLE_GB} GB together, it costs ${EXAMPLE_GB * gb_month:.2f} a month, "
-        "before VAT."
+        f"AWS charges ${gb_month:.4f} a month for each GB. The first copy takes everything "
+        "that was ever written to the disk, also what is deleted since, and each later one "
+        f"only what changed. {LITTLE_GB} GB together cost ${LITTLE_GB * gb_month:.2f} a "
+        f"month, and {MUCH_GB} GB ${MUCH_GB * gb_month:.2f}, before VAT."
     )

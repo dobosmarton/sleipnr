@@ -37,11 +37,11 @@ def test_an_unclear_price_is_an_error() -> None:
         prices()
 
 
-def test_the_price_of_copies_comes_with_an_example() -> None:
+def test_the_price_of_copies_comes_with_examples() -> None:
     copies = product("EUN1-EBS:SnapshotUsage", "0.0475")
     other = product("EUN1-EBS:SnapshotArchiveStorage", "0.0119")
     text = describe_copy_price(
         lambda _arguments: json.dumps({"PriceList": [other, copies]}), DEV1
     )
     assert "$0.0475 a month for each GB" in text
-    assert "20 GB together, it costs $0.95 a month" in text
+    assert "40 GB together cost $1.90 a month, and 100 GB $4.75" in text

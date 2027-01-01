@@ -128,7 +128,7 @@ Six taps that Apple lets nobody automate. The first four are once per iPhone, th
 
 ## Nightly copies
 
-Asks once whether AWS may copy the disk every night, for about $1 a month. It saves work that was never pushed. For a client's server, ask the pilot whether the client agrees, because a copy holds everything on it, also its keys. The answer is in `private/NAME.json`, as `nightly_copies`.
+Asks once whether AWS may copy the disk every night, for about $2 to $5 a month. It saves work that was never pushed. For a client's server, ask the pilot whether the client agrees, because a copy holds everything on it, also its keys. The answer is in `private/NAME.json`, as `nightly_copies`.
 
 - **"AWS makes the first copy of the disk tonight":** normal on the first day.
 - **"AWS should copy the disk every night, but didn't":** there is no copy from the last 2 days. `aws dlm get-lifecycle-policy` shows the state of the schedule. The rest of the setup is done.
