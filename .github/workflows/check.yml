@@ -37,3 +37,6 @@ jobs:
           cache-dependency-path: tools/*/go.sum
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - run: ./check ${{ matrix.language }}
+      # Random input takes minutes, so no push waits for it.
+      - run: ./check fuzz
+        if: github.event_name == 'schedule' && matrix.language == 'go'

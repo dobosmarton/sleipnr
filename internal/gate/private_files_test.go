@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 	"testing"
+
+	"github.com/dobosmarton/sleipnr/internal/sharing"
 )
 
 var lists = shared{"app": {".env", "keys"}}
@@ -48,7 +50,7 @@ func TestByNameAlsoInAFolder(t *testing.T) {
 	if found := privateAmong(paths, lists["app"]); !slices.Equal(found, []string{".env", "keys/one"}) {
 		t.Errorf("got %q", found)
 	}
-	if found := privateAmong(paths, []string{everything}); !slices.Equal(found, paths) {
+	if found := privateAmong(paths, []string{sharing.Everything}); !slices.Equal(found, paths) {
 		t.Errorf("got %q", found)
 	}
 	if found := privateAmong(paths, nil); len(found) > 0 {
@@ -60,7 +62,7 @@ func TestByContents(t *testing.T) {
 	work := newWork(t)
 	expectCopies(t, work, lists, []newFile{pushed("KEY=1", "a"), pushed("first", "b")}, "a", "b")
 	expectCopies(t, work, lists, []newFile{pushedWithLongID("KEY=1", "a"), pushedWithLongID("first", "b")}, "a", "b")
-	expectCopies(t, work, shared{"app": {everything}}, []newFile{pushed("known", "a")}, "a")
+	expectCopies(t, work, shared{"app": {sharing.Everything}}, []newFile{pushed("known", "a")}, "a")
 }
 
 func TestOtherFilesOfTheProjectAreNotPrivate(t *testing.T) {

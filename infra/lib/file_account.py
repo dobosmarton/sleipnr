@@ -1,6 +1,6 @@
 """The account of a project that can only exchange shared files, and how this Mac uses it.
 
-The other side is scripts/exchange.py. It runs with the project's rights, so an agent can
+The other side is internal/exchange. It runs with the project's rights, so an agent can
 make it say anything: every answer is checked here before it is believed.
 """
 

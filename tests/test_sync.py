@@ -1,9 +1,8 @@
-"""Tests of the sync between two folders here, through the real exchange of the server."""
+"""Tests of the sync between two folders here, through the real program of the server."""
 
 import os
 import shutil
 import subprocess
-import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -12,7 +11,7 @@ from time import time
 from typing import Final
 
 import pytest
-from fakes import DEV1, INFRA, only_on_a_mac
+from fakes import DEV1, only_on_a_mac
 from lib import transfer
 from lib.comparison import Result, describe
 from lib.config_files import ConfigFiles
@@ -24,13 +23,6 @@ from lib.sources import folder_name
 from lib.sync_store import SyncStore
 from lib.writers import QUIET_SECONDS
 
-SERVE: Final = """
-import sys
-from pathlib import Path
-sys.path[:0] = [sys.argv[1], sys.argv[1] + "/scripts"]
-from exchange import Exchange
-Exchange(Path(sys.argv[2]), Path(sys.argv[3])).serve(sys.stdin.buffer, sys.stdout.buffer)
-"""
 LONG_AGO: Final = 1_700_000_000
 SHARED: Final = {
     "private_files": [".env", "keys"],
@@ -92,12 +84,13 @@ def new_server_folder(root: Path) -> None:
 
 
 @contextmanager
-def real_exchange(folder: Path) -> Generator[Exchange]:
+def real_exchange(program: Path, folder: Path) -> Generator[Exchange]:
     """The program of the server, on the folder "work" in this one."""
-    places = (INFRA, folder / "work", folder / "list.json")
-    command = [sys.executable, "-c", SERVE, *map(str, places)]
+    places = (str(folder / "work"), str(folder / "list.json"))
     with subprocess.Popen(
-        command, stdin=subprocess.PIPE, stdout=subprocess.PIPE
+        [program, "exchange-files", *places],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
     ) as process:
         exchange = Exchange(process)
         exchange.greet()
@@ -106,7 +99,7 @@ def real_exchange(folder: Path) -> Generator[Exchange]:
 
 
 @contextmanager
-def connected(folder: Path, source: Source) -> Generator[Pair]:
+def connected(program: Path, folder: Path, source: Source) -> Generator[Pair]:
     """This one source on both sides, with the real exchange between them."""
     config = DEV1.model_copy(update={"sources": {"p1": [source]}})
     files = ConfigFiles("dev1", folder / "private")
@@ -114,7 +107,7 @@ def connected(folder: Path, source: Source) -> Generator[Pair]:
     (folder / "list.json").write_text(shared_list(config, "p1"))
     name = folder_name(source)
     told: list[str] = []
-    with real_exchange(folder) as exchange:
+    with real_exchange(program, folder) as exchange:
         yield Pair(
             mac=Side(Path(source.place)),
             server=Side(folder / "work" / name),
@@ -126,12 +119,12 @@ def connected(folder: Path, source: Source) -> Generator[Pair]:
 
 
 @pytest.fixture
-def pair(tmp_path: Path) -> Generator[Pair]:
+def pair(go_program: Path, tmp_path: Path) -> Generator[Pair]:
     mac = tmp_path / "mac/app"
     mac.mkdir(parents=True)
     new_server_folder(tmp_path / "work/app")
     source = Source.model_validate({"place": str(mac), **SHARED})
-    with connected(tmp_path, source) as pair:
+    with connected(go_program, tmp_path, source) as pair:
         yield pair
 
 
@@ -385,16 +378,15 @@ class TestCopies:
     """Data that a program on this Mac keeps up to date, such as a database."""
 
     @pytest.fixture
-    def copies(self, tmp_path: Path) -> Generator[Pair]:
+    def copies(self, go_program: Path, tmp_path: Path) -> Generator[Pair]:
         mac = Side(tmp_path / "mac/app")
         mac.write("base.db", "monday")
         mac.write("tables/a", "a 1")
         mac.write("tables/b", "b 1")
         new_server_folder(tmp_path / "work/app")
         copied = ["base.db", "tables"]
-        with connected(
-            tmp_path, Source(place=str(mac.root), copied_files=copied)
-        ) as pair:
+        source = Source(place=str(mac.root), copied_files=copied)
+        with connected(go_program, tmp_path, source) as pair:
             assert pair.sync() == Result(same=3, different=0, refused={})
             yield pair
 
@@ -527,7 +519,9 @@ class TestWhatAnAgentMightTry:
 
 
 class TestSeveralRepositoriesInOneProject:
-    def test_each_gets_only_its_own_keys(self, tmp_path: Path) -> None:
+    def test_each_gets_only_its_own_keys(
+        self, go_program: Path, tmp_path: Path
+    ) -> None:
         sources = []
         for name in ("one", "two", "three"):
             mac = Side(tmp_path / "mac" / name)
@@ -541,7 +535,7 @@ class TestSeveralRepositoriesInOneProject:
         files = ConfigFiles("dev1", tmp_path / "private")
         files.save_server(config)
         (tmp_path / "list.json").write_text(shared_list(config, "p1"))
-        with real_exchange(tmp_path) as exchange:
+        with real_exchange(go_program, tmp_path) as exchange:
             ProjectSync(files, "p1", print).run(exchange)
         work = tmp_path / "work"
         assert (work / "one/.env").read_text() == "key of one"
@@ -550,7 +544,7 @@ class TestSeveralRepositoriesInOneProject:
         assert found == {"one/.env", "two/.env"}
 
     def test_only_the_named_file_leaves_a_folder_that_is_no_project(
-        self, tmp_path: Path
+        self, go_program: Path, tmp_path: Path
     ) -> None:
         keys = Side(tmp_path / "my keys")
         keys.root.mkdir()
@@ -566,7 +560,7 @@ class TestSeveralRepositoriesInOneProject:
         files = ConfigFiles("dev1", tmp_path / "private")
         files.save_server(config)
         (tmp_path / "list.json").write_text(shared_list(config, "p1"))
-        with real_exchange(tmp_path) as exchange:
+        with real_exchange(go_program, tmp_path) as exchange:
             ProjectSync(files, "p1", print).run(exchange)
         assert (tmp_path / "work/app/.env").read_text() == "key of app"
         assert not list((tmp_path / "work").rglob("other.env"))
@@ -576,14 +570,14 @@ class TestWholeFolder:
     """Next to the code, for data that isn't inside a repository there."""
 
     @pytest.fixture
-    def data(self, tmp_path: Path) -> Generator[Pair]:
+    def data(self, go_program: Path, tmp_path: Path) -> Generator[Pair]:
         mac = Side(tmp_path / "mac/data")
         mac.write("list.yaml", "list 1")
         mac.write("notes/a.yaml", "a 1")
         mac.write(".git/config", "")
         mac.write(".env", "key")
         source = Source(place=str(mac.root), shared_files=["."])
-        with connected(tmp_path, source) as pair:
+        with connected(go_program, tmp_path, source) as pair:
             assert self.sync(pair) == Result(same=2, different=0, refused={})
             yield pair
 

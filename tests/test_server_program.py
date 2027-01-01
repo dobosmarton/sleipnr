@@ -66,7 +66,7 @@ def test_all_files_of_the_program_are_known() -> None:
         ask, cwd=ROOT, env={**os.environ, **TARGET}, text=True
     )
     files = {Path(line) for line in said.split("\n") if line}
-    assert ROOT / "infra/scripts/exchange.py" in files
+    assert ROOT / "infra/scripts/network.sh" in files
     assert files <= {*sources()}
 
 
@@ -80,7 +80,15 @@ def test_the_program_knows_every_part_that_something_starts(go_program: Path) ->
         if file.is_file()
         for part in STARTS.findall(file.read_text())
     }
-    assert started == {"gate", "git-remote", "agent-tools", "git-rules", "saved-keys"}
+    assert started == {
+        "gate",
+        "git-remote",
+        "agent-tools",
+        "git-rules",
+        "saved-keys",
+        "file-door",
+        "exchange-files",
+    }
     usage = subprocess.run([go_program], capture_output=True, text=True, check=False)
     known = {*re.findall(r"^  (\S+)", usage.stderr, re.MULTILINE)}
     assert started | STARTED_FROM_THE_MAC <= known
@@ -104,7 +112,6 @@ class TestFingerprint:
             "internal/setup/files/project/gatekeeper@.service",
             "infra/for_server.go",
             "infra/scripts/network.sh",
-            "infra/lib/frames.py",
         ],
     )
     def test_it_changes_with_the_code(self, code: Path, name: str) -> None:

@@ -69,7 +69,7 @@ func TestEverythingOfOursThatAFileNamesIsThere(t *testing.T) {
 	f := serverAfterSetup(t)
 	ours := regexp.MustCompile(`/usr/local/[\w./-]+`)
 	for name := range f.files() {
-		if !strings.HasPrefix(name, "/etc/systemd/") && !strings.HasPrefix(name, "/usr/local/bin/git-") && name != "/usr/local/bin/sleipnr-tools" {
+		if !strings.HasPrefix(name, "/etc/systemd/") && !strings.HasPrefix(name, "/usr/local/bin/") {
 			continue
 		}
 		for _, line := range f.settings(name) {
@@ -142,8 +142,20 @@ func TestWhatKeepsProjectsApart(t *testing.T) {
 			t.Errorf("%s has %q", path, got)
 		}
 	}
-	if exchange := f.settings("/etc/systemd/user/sleipnr-files@.service"); !slices.Contains(exchange, "UMask=0077") {
+	exchange := f.settings("/etc/systemd/user/sleipnr-files@.service")
+	if !slices.Contains(exchange, "UMask=0077") {
 		t.Errorf("everyone can read what the Mac sends: %q", exchange)
+	}
+	if !slices.Contains(exchange, "ExecStart="+installedProgram+" exchange-files %h/work /etc/sleipnr/files/%u.json") {
+		t.Errorf("the exchange works on something else: %q", exchange)
+	}
+}
+
+// It is the shell of an account that works without the person's confirmation.
+func TestTheFileDoorIgnoresEveryCommand(t *testing.T) {
+	door := serverAfterSetup(t).settings("/usr/local/bin/sleipnr-file-door")
+	if !slices.Equal(door, []string{"exec " + installedProgram + " file-door"}) {
+		t.Errorf("got %q", door)
 	}
 }
 

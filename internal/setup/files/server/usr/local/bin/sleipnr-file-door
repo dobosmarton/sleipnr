@@ -1,0 +1,3 @@
+#!/bin/sh
+# What a file account such as p1-files starts instead of a shell. It ignores every command.
+exec /usr/local/lib/sleipnr/sleipnr-server file-door

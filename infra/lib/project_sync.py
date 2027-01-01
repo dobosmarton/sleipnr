@@ -99,7 +99,7 @@ class FolderSync:
 
 
 def shared_list(server: Server, project: str) -> str:
-    """What the server has to know. share.sh saves it and exchange.py reads it."""
+    """What the server has to know. share.sh saves it and internal/sharing reads it."""
     folders = {
         folder_name(source): {
             "to_server": source.shared.to_server,

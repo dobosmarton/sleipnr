@@ -13,8 +13,7 @@ import (
 // startGate answers one connection with this, and has the first line that arrived.
 func startGate(t *testing.T, answer string) <-chan string {
 	t.Helper()
-	// The address of a socket can't be as long as that of t.TempDir.
-	folder, err := os.MkdirTemp("", "gate")
+	folder, err := os.MkdirTemp("", "gate") //nolint:usetesting // t.TempDir is too long for the address of a socket
 	if err != nil {
 		t.Fatal(err)
 	}

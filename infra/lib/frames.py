@@ -1,6 +1,6 @@
 """How this Mac and a file account talk: a line of JSON, and then the bytes of a file.
 
-The setup also installs this file on the server, so it needs nothing but Python itself.
+The server's half is internal/exchange/protocol.go. If you change one, change the other.
 """
 
 import json

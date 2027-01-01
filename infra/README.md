@@ -313,14 +313,13 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/idle.sh`](scripts/idle.sh) | Runs on the server: pauses it when nobody works |
 | [`scripts/claude_login.sh`](scripts/claude_login.sh) | Runs on the server: saves a project's Claude token without showing it |
 | [`scripts/unpack.sh`](scripts/unpack.sh) | Runs on the server: puts your code into `~/work` of a project |
-| [`scripts/exchange.py`](scripts/exchange.py) | Runs on the server, in the project's account: reads and writes its shared files |
-| [`scripts/file_door.py`](scripts/file_door.py) | Runs on the server: the only thing a project's file account can do, which is to reach that exchange |
 | [`scripts/share.sh`](scripts/share.sh) | Runs on the server: saves which files a project shares |
 | [`scripts/unsaved_work.sh`](scripts/unsaved_work.sh) | Runs on the server, in a project's account: lists the work that exists only there |
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
 | [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves a key for one of them |
 | [`scripts/look_at_keys.sh`](scripts/look_at_keys.sh) | Runs on the server: tells the wizard whether these keys still work |
 | [`sleipnr-server`](../cmd/sleipnr-server) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.go`](../internal/gate/rules.go) says what they may do. The Mac builds it with Go |
+| [`internal/exchange`](../internal/exchange) | Runs on the server, in the project's account: reads and writes its shared files. It is a part of the same program, and so is `file-door`, the only thing a project's file account can do, which is to reach that exchange |
 | [`internal/setup`](../internal/setup) | Runs on the server: installs the software and prepares the accounts. It is a part of the same program, which the Mac sends there for each setup. [`files`](../internal/setup/files) has the settings that the server gets |
 | [`internal/check`](../internal/check) | Runs on the server: the tests. They are a part of that program too. `server.py check` sends it there each time and deletes it afterwards |
 

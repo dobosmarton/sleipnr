@@ -14,6 +14,7 @@ import (
 
 	"github.com/dobosmarton/sleipnr/internal/check"
 	"github.com/dobosmarton/sleipnr/internal/door"
+	"github.com/dobosmarton/sleipnr/internal/exchange"
 	"github.com/dobosmarton/sleipnr/internal/gate"
 	"github.com/dobosmarton/sleipnr/internal/protocol"
 	"github.com/dobosmarton/sleipnr/internal/setup"
@@ -27,6 +28,8 @@ const usage = `This program belongs to Sleipnr. Its parts start it themselves:
   git-rules LIST              writes the rules that lead a project's Git to its gatekeeper
   git-remote REMOTE ADDRESS   brings a project's Git to its gatekeeper
   agent-tools                 offers the gatekeeper's tools to an agent
+  file-door                   lets the Mac reach the exchange of a project, and nothing else
+  exchange-files WORK LIST    reads and writes the shared files of a project, for the Mac
   check MAC PROJECT...        tests that this server is complete and closed, as root
   setup ID SERVER PROJECT...  installs Sleipnr on this server, as root
   prepare-home                brings a project what its agent needs, as that project
@@ -61,6 +64,10 @@ func run(ctx context.Context, program string, arguments []string) int {
 		err = door.BringGit(ctx, rest[0], rest[1], os.Stdin, os.Stdout)
 	case command == "agent-tools" && len(rest) == 0:
 		err = door.ServeTools(ctx, os.Stdin, os.Stdout)
+	case command == "file-door" && len(rest) == 0:
+		err = openFileDoor(ctx, os.Stdin, os.Stdout)
+	case command == "exchange-files" && len(rest) == 2:
+		err = exchange.New(rest[0], rest[1]).Serve(os.Stdin, os.Stdout)
 	case command == "check" && len(rest) >= 2:
 		err = check.Run(ctx, rest[0], rest[1:], os.Stdout)
 	case command == "setup" && len(rest) >= 3:
@@ -88,4 +95,12 @@ func answer(ctx context.Context, g gate.Gate, requests io.Reader, answers io.Wri
 		_, _ = answers.Write(protocol.EncodeRefusal(err.Error()))
 	}
 	return err
+}
+
+func openFileDoor(ctx context.Context, requests *os.File, answers io.Writer) error {
+	own, err := exchange.OwnDoor()
+	if err != nil {
+		return err
+	}
+	return own.PassOn(ctx, requests, answers)
 }

@@ -13,7 +13,7 @@ import (
 
 const (
 	library = "/usr/local/lib/sleipnr"
-	// The gatekeeper, and a project's way to it.
+	// The gatekeeper, a project's way to it, and the exchange of shared files.
 	installedProgram = library + "/sleipnr-server"
 )
 
@@ -27,12 +27,6 @@ var scripts = map[string]string{
 	"scripts/network.sh":      "/usr/local/sbin/sleipnr-network",
 	"scripts/idle.sh":         "/usr/local/sbin/sleipnr-idle",
 	"scripts/claude_login.sh": "/usr/local/bin/sleipnr-claude-login",
-	"scripts/file_door.py":    "/usr/local/bin/sleipnr-file-door",
-	"scripts/exchange.py":     library + "/exchange.py",
-	"lib/frames.py":           library + "/lib/frames.py",
-	"lib/json_shapes.py":      library + "/lib/json_shapes.py",
-	"lib/shared_folder.py":    library + "/lib/shared_folder.py",
-	"lib/shared_list.py":      library + "/lib/shared_list.py",
 }
 
 // installFiles brings everything that is the same for all projects.

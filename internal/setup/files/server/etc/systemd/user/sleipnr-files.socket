@@ -1,4 +1,4 @@
-# What lets the Mac exchange the files that a project shares, and nothing else. See file_door.py.
+# What lets the Mac exchange the files that a project shares, and nothing else. See internal/exchange.
 [Unit]
 Description=Where the Mac asks for shared files
 [Socket]

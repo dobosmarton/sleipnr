@@ -9,62 +9,42 @@ import (
 	"io/fs"
 	"os"
 	"path"
-	"slices"
-	"strings"
 	"syscall"
+
+	"github.com/dobosmarton/sleipnr/internal/sharing"
 )
 
 // This file finds the private and shared files of a project in what the agent wants to push. By
 // name, and by contents: a copy with another name is still private. It can't find a value that
 // was pasted into another file.
 
-const (
-	// The only name of a folder that is shared as a whole.
-	everything = "."
-	sha1Length = 2 * sha1.Size
-)
+const sha1Length = 2 * sha1.Size
 
 // shared has the names of what each folder in the project's work shares: files and folders.
 type shared map[string][]string
 
-// readShared is empty if the project shares nothing. share.sh saves the list.
+// readShared is empty if the project shares nothing.
 func readShared(path string) (shared, error) {
-	var folders map[string]struct {
-		ToServer []string `json:"to_server"`
-		BothWays []string `json:"both_ways"`
-	}
-	err := readJSON(path, &folders)
-	if errors.Is(err, fs.ErrNotExist) {
-		return shared{}, nil
-	}
+	list, err := sharing.ReadList(path)
 	if err != nil {
 		return nil, err
 	}
-	found := shared{}
-	for folder, lists := range folders {
-		if lists.ToServer == nil || lists.BothWays == nil {
-			return nil, fmt.Errorf("%s leaves out what %s shares", path, folder)
-		}
-		found[folder] = slices.Concat(lists.ToServer, lists.BothWays)
+	names := shared{}
+	for folder, what := range list {
+		names[folder] = what.Names()
 	}
-	return found, nil
+	return names, nil
 }
 
 // privateAmong looks at the names. The paths are in the folder that shares these.
 func privateAmong(paths, names []string) []string {
 	var found []string
 	for _, path := range paths {
-		if isPartOf(path, names) {
+		if sharing.IsPartOf(path, names) {
 			found = append(found, path)
 		}
 	}
 	return found
-}
-
-func isPartOf(path string, names []string) bool {
-	return slices.ContainsFunc(names, func(name string) bool {
-		return name == everything || path == name || strings.HasPrefix(path, name+"/")
-	})
 }
 
 // copiesAmong looks at the contents of everything that is shared.

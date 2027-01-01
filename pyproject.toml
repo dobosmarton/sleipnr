@@ -25,7 +25,7 @@ package = false
 python_version = "3.12"
 strict = true
 warn_unreachable = true
-mypy_path = "infra:infra/aws:infra/scripts"
+mypy_path = "infra:infra/aws"
 plugins = ["pydantic.mypy"]
 enable_error_code = [
     "ignore-without-code",
@@ -61,6 +61,6 @@ docstring-code-format = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["infra", "infra/aws", "infra/scripts"]
+pythonpath = ["infra", "infra/aws"]
 addopts = "-ra --strict-markers --strict-config"
 filterwarnings = ["error"]

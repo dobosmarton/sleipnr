@@ -7,13 +7,19 @@ linters:
     # Mistakes
     - bodyclose # an answer from the web that stays open
     - contextcheck
+    - durationcheck # a time that is multiplied with another time
     - errorlint # an error that is compared in a way that misses wrapped ones
+    - fatcontext # a context that grows with every round of a loop
+    - gocheckcompilerdirectives # "// go:embed" looks right and does nothing
+    - makezero # a list that starts with empty places, and gets more behind them
     - nilerr # an error that is found, and then left out
+    - nilnesserr # an error that is found, and then another one is returned
     - noctx # a request or a program that can't be stopped
     - unparam
     - wastedassign
     # Security
     - depguard
+    - forbidigo
     - gosec
     # Easy to read, and up to date
     - errname
@@ -26,6 +32,7 @@ linters:
     - thelper # a helper of a test that hides which line failed
     - unconvert
     - usestdlibvars
+    - usetesting
   settings:
     depguard:
       rules:
@@ -47,6 +54,17 @@ linters:
               desc: The door only talks to the gate, with internal/protocol.
             - pkg: github.com/dobosmarton/sleipnr/internal/github
               desc: Only the gate may talk to GitHub.
+        # The Mac can reach it without the person's confirmation, so it does nothing but this.
+        exchange-only-knows-shared-files:
+          files:
+            - "**/internal/exchange/*.go"
+            - "**/internal/sharing/*.go"
+          list-mode: lax
+          allow:
+            - github.com/dobosmarton/sleipnr/internal/sharing
+          deny:
+            - pkg: github.com/dobosmarton/sleipnr/internal/
+              desc: It exchanges shared files, and has nothing to do with the other parts.
         # It looks at the others from outside. With their code, it would share their mistakes.
         check-knows-no-other-part:
           files:
@@ -54,6 +72,14 @@ linters:
           deny:
             - pkg: github.com/dobosmarton/sleipnr/internal/
               desc: A test must not use the code that it tests.
+    errcheck:
+      check-type-assertions: true # a wrong one stops the whole program
+    # An agent can put a link into its folders at any time.
+    forbidigo:
+      analyze-types: true
+      forbid:
+        - pattern: ^os\.(Chmod|Chtimes|Create|DirFS|Link|Mkdir|MkdirAll|Open|OpenFile|ReadDir|ReadFile|Remove|RemoveAll|Rename|Symlink|WriteFile)$
+          msg: It follows links to anywhere. Use the os.Root of the folder.
     gocognit:
       min-complexity: 15
     govet:
@@ -67,11 +93,20 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+    staticcheck:
+      checks: [all]
   exclusions:
     rules:
       # Tests write made-up keys and open what they made themselves.
       - path: _test\.go
-        linters: [gosec, noctx]
+        linters: [forbidigo, gosec, noctx]
+      - path-except: internal/(exchange|sharing)/
+        linters: [forbidigo]
+
+# Without this, it leaves out most of them if there are many.
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
 
 formatters:
   enable:

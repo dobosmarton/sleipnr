@@ -1,14 +1,16 @@
 #!/bin/bash
 # Checks all code, everything at the same time. It changes nothing.
 #
-#   ./check           everything
+#   ./check           everything, except for fuzz
 #   ./check go        only one of the two languages, as .github/workflows/check.yml does it
 #   ./check python
+#   ./check fuzz      looks for input that breaks a rule, one minute for each test with "Fuzz"
 #   ./check fix       formats the code and solves what can be solved without thinking
 set -uo pipefail
 cd "$(dirname "$0")" || exit 1
 
-lint() { go tool -modfile=tools/golangci-lint/go.mod golangci-lint "$@"; }
+tool() { go tool -modfile="tools/$1/go.mod" "$@"; }
+lint() { tool golangci-lint "$@"; }
 
 go_lint() { lint run; }
 go_tests() { go test -race -shuffle=on ./...; }
@@ -16,14 +18,29 @@ go_tests() { go test -race -shuffle=on ./...; }
 go_linux() { GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go vet ./...; }
 go_modules() { go mod tidy -diff; }
 # Known holes in Go and in packages. Needs the internet, for the list of them.
-go_holes() { go tool -modfile=tools/govulncheck/go.mod govulncheck ./...; }
+go_holes() { tool govulncheck ./...; }
+# What nothing starts any more, or only a test. The linter can't see this across packages.
+go_unused() {
+  local found
+  # It asks the first Go that it finds, and that could be older than the one of go.mod.
+  PATH="$(go env GOROOT)/bin:$PATH"
+  found=$(tool deadcode ./cmd/... && tool deadcode -test ./...) || return 1
+  echo "$found"
+  [ -z "$found" ]
+}
+go_fuzz() {
+  local file name
+  grep -rHoE '^func Fuzz[A-Za-z]+' --include='*_test.go' internal | while IFS=: read -r file name; do
+    go test -run '^$' -fuzz "^${name#func }\$" -fuzztime 1m "./$(dirname "$file")" || return 1
+  done
+}
 
 python_lint() { uv run ruff check . && uv run ruff format --check .; }
 python_types() { uv run mypy infra tests; }
 python_tests() { uv run pytest -q -n auto; }
-shell_lint() { uv run shellcheck check sleipnr infra/scripts/*.sh; }
+shell_lint() { uv run shellcheck check sleipnr infra/scripts/*.sh internal/setup/files/server/usr/local/bin/*; }
 
-go_checks=(go_lint go_tests go_linux go_modules go_holes)
+go_checks=(go_lint go_tests go_linux go_modules go_holes go_unused)
 python_checks=(python_lint python_types python_tests shell_lint)
 
 run_all() {
@@ -50,6 +67,7 @@ case "${1:-all}" in
   all) run_all "${go_checks[@]}" "${python_checks[@]}" ;;
   go) run_all "${go_checks[@]}" ;;
   python) run_all "${python_checks[@]}" ;;
+  fuzz) go_fuzz ;;
   fix) lint run --fix; uv run ruff check --fix . && uv run ruff format . ;;
-  *) sed -n '2,7s/^# \{0,1\}//p' "$0"; exit 2 ;;
+  *) sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2 ;;
 esac

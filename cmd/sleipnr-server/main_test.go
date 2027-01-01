@@ -13,6 +13,8 @@ func TestWrongArgumentsStartNothing(t *testing.T) {
 		{"git-rules"},
 		{"git-remote", "one"},
 		{"agent-tools", "one"},
+		{"file-door", "one"},
+		{"exchange-files", "one"},
 		{"check", "one"},
 		{"setup", "one", "two"},
 		{"prepare-home", "one"},

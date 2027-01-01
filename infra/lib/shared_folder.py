@@ -1,6 +1,6 @@
 """The shared files of one project folder, seen the same way on this Mac and on the server.
 
-The setup also installs this file on the server, so it needs nothing but Python itself.
+The server's half is internal/sharing. If you change one, change the other.
 """
 
 import hashlib

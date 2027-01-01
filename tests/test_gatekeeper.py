@@ -15,7 +15,6 @@ from typing import Literal
 
 import pytest
 from fakes import FakeApi, Repository
-from lib.json_shapes import as_object
 
 APP = "https://github.com/me/app.git"
 OWN_BRANCH = "refs/heads/agent/fix"
@@ -26,6 +25,11 @@ SETTINGS = "SLEIPNR_GATE_SETTINGS"
 REPOSITORY = "SLEIPNR_GATE_REPOSITORY"
 
 type Tool = Literal["confirm_push", "list_pull_requests", "open_pull_request"]
+
+
+def as_object(value: object) -> dict[str, object]:
+    assert isinstance(value, dict)
+    return {str(key): one for key, one in value.items()}
 
 
 @dataclass(frozen=True, slots=True)
