@@ -1,38 +1,37 @@
 """Sleipnr runs projects in any language, so it brings none of their tools itself."""
 
 import re
-import shlex
 import sys
 from typing import Final
 
-from fakes import DEV1, INFRA
-from lib.servers import programs, setup_script
+from fakes import INFRA
+from lib.server_program import sources
 
 NEEDED_WITHOUT_ANY_PROJECT: Final = {"tailscale", "git", "rex", "claude-code"}
-INSTALL: Final = re.compile(r"apt-get install (.+)")
-SCRIPTS_FOR_THE_SERVER: Final = [
+# In a script, and in Go.
+INSTALL: Final = re.compile(r'apt-get install (.+)|aptGet\(.*"install", (.+)\)')
+CODE_FOR_THE_SERVER: Final = [
     INFRA / "aws/server.yaml",
-    *sorted((INFRA / "scripts").glob("*.sh")),
+    *(INFRA / "scripts").glob("*.sh"),
+    *(file for file in sources() if file.suffix == ".go"),
 ]
-PYTHON_FOR_THE_SERVER: Final = [
-    *sorted((INFRA / "scripts").glob("*.py")),
-    *(INFRA / name for name in programs() if "/" in name),
-]
+PYTHON_FOR_THE_SERVER: Final = [file for file in sources() if file.suffix == ".py"]
 IMPORT: Final = re.compile(r"^(?:from|import) ([\w.]+)", re.MULTILINE)
 
 
 def test_the_server_gets_only_what_sleipnr_needs() -> None:
-    installed = {
-        word
-        for script in SCRIPTS_FOR_THE_SERVER
-        for packages in INSTALL.findall(script.read_text())
-        for word in packages.split()
-        if not word.startswith("-")
+    words = {
+        word.strip('",')
+        for code in CODE_FOR_THE_SERVER
+        for packages in INSTALL.findall(code.read_text())
+        for word in " ".join(packages).split()
     }
+    installed = {word for word in words if not word.startswith("-")}
     assert installed == NEEDED_WITHOUT_ANY_PROJECT
 
 
 def test_python_on_the_server_needs_nothing_but_python() -> None:
+    assert {*(INFRA / "scripts").glob("*.py")} <= {*PYTHON_FOR_THE_SERVER}
     imported = {
         name
         for script in PYTHON_FOR_THE_SERVER
@@ -41,9 +40,3 @@ def test_python_on_the_server_needs_nothing_but_python() -> None:
     own = {f"{path.parent.name}.{path.stem}" for path in PYTHON_FOR_THE_SERVER}
     others = {name.partition(".")[0] for name in imported - own}
     assert others <= sys.stdlib_module_names
-
-
-def test_setup_brings_all_of_that_python() -> None:
-    script, _ = setup_script(DEV1)
-    for part in PYTHON_FOR_THE_SERVER:
-        assert shlex.quote(part.read_text()) in script

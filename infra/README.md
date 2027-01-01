@@ -211,11 +211,11 @@ A copy holds everything on the server, also its keys. It is encrypted and stays 
 - **Replace a key for GitHub:** delete the old one on [GitHub's page](https://github.com/settings/personal-access-tokens), then run `./sleipnr setup`. It notices that the key doesn't work any more, and asks for a new one.
 - **A project's own tools,** such as languages and package managers, are not part of the setup. Each project installs what it needs in its own home, without admin rights. Ubuntu packages and Docker need those rights, so they don't work yet.
 - **Upgrade Rex and Claude Code:** run `uv run infra/server.py setup private/dev1.json`. It always installs the newest release of both. Claude Code comes from the `latest` channel, because `stable` is about a week behind and can lack the newest models. A Rex that is already running keeps its version until the server pauses or restarts, because restarting Rex closes its programs. No version is written in the code, because Rex offers only its newest one. `check` shows what is installed and whether an update is available.
-- **Security updates** need nothing from you. Once a day, within a few minutes after a start, the server looks for them and installs them. That covers Ubuntu and Tailscale. A new server gets its first ones on the next day. An update of Ubuntu's kernel counts from the next pause and start on. A new Tailscale cuts off open terminals of `server.py shell` for a moment, but not Rex, which has its own connection. To change this, see `install_updates` in [`setup.sh`](scripts/setup.sh).
-- **Change how projects are kept apart:** change [`network.sh`](scripts/network.sh) or [`setup.sh`](scripts/setup.sh) and run `server.py setup`. A running project gets most of it only after the next pause and start, so `check` can fail until then.
+- **Security updates** need nothing from you. Once a day, within a few minutes after a start, the server looks for them and installs them. That covers Ubuntu and Tailscale. A new server gets its first ones on the next day. An update of Ubuntu's kernel counts from the next pause and start on. A new Tailscale cuts off open terminals of `server.py shell` for a moment, but not Rex, which has its own connection. To change this, see [`60sleipnr`](../internal/setup/files/server/etc/apt/apt.conf.d/60sleipnr).
+- **Change how projects are kept apart:** change [`network.sh`](scripts/network.sh) or the settings in [`internal/setup/files`](../internal/setup/files) and run `server.py setup`. A running project gets most of it only after the next pause and start, so `check` can fail until then.
 - **Get a larger or smaller server:** change `instance_type` in `private/dev1.json`, then run `server.py plan` and `server.py apply`. The wizard doesn't do this by itself, because AWS restarts the server.
 - **Change the first-boot script** in [`server.yaml`](aws/server.yaml): it runs once, so only new servers get the change. Applying it to an existing server still restarts that server.
-- **Change when the server pauses:** change `install_idle_check` in [`setup.sh`](scripts/setup.sh) and run `./sleipnr setup`. The server keeps running.
+- **Change when the server pauses:** change [`idle.conf`](../internal/setup/files/server/etc/sleipnr/idle.conf) and run `./sleipnr setup`. The server keeps running.
 - **Start or stop the nightly copies:** set `nightly_copies` in `private/dev1.json` to `true` or `false`, then run `./sleipnr setup`. Stopping also deletes the copies, after a yes.
 - **Never change `image` or `disk_gib` of an existing server.** AWS would replace the server and wipe its disk. `plan` warns about this, and the stack policy makes AWS refuse it.
 
@@ -309,7 +309,6 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`aws/disk_copies.yaml`](aws/disk_copies.yaml) | The schedule that copies the disk every night, and its role |
 | [`aws/access.yaml`](aws/access.yaml) | The two limited roles |
 | [`aws/stack-policy.json`](aws/stack-policy.json) | Stops an update from replacing or deleting the server |
-| [`scripts/setup.sh`](scripts/setup.sh) | Runs on the server: installs the software and prepares the accounts |
 | [`scripts/network.sh`](scripts/network.sh) | Runs on the server: gives each project its own network |
 | [`scripts/idle.sh`](scripts/idle.sh) | Runs on the server: pauses it when nobody works |
 | [`scripts/claude_login.sh`](scripts/claude_login.sh) | Runs on the server: saves a project's Claude token without showing it |
@@ -321,8 +320,9 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/look.sh`](scripts/look.sh) | Runs on the server: tells the wizard what is already set up |
 | [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves a key for one of them |
 | [`scripts/look_at_keys.sh`](scripts/look_at_keys.sh) | Runs on the server: tells the wizard whether these keys still work |
-| [`sleipnr-server`](../cmd/sleipnr-server) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.go`](../internal/gate/rules.go) says what they may do. Setup builds it on the Mac with Go |
-| [`internal/check`](../internal/check) | Runs on the server: the tests. They are a part of the same program. `server.py check` sends it there each time and deletes it afterwards |
+| [`sleipnr-server`](../cmd/sleipnr-server) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.go`](../internal/gate/rules.go) says what they may do. The Mac builds it with Go |
+| [`internal/setup`](../internal/setup) | Runs on the server: installs the software and prepares the accounts. It is a part of the same program, which the Mac sends there for each setup. [`files`](../internal/setup/files) has the settings that the server gets |
+| [`internal/check`](../internal/check) | Runs on the server: the tests. They are a part of that program too. `server.py check` sends it there each time and deletes it afterwards |
 
 ## How it protects you
 

@@ -123,7 +123,7 @@ def world(tmp_path: Path, api: FakeApi, go_program: Path) -> Generator[World]:
 
 
 def lead_git_to_the_gatekeeper(root: Path, program: Path) -> None:
-    """What setup.sh does for a project, and github.sh for its repositories."""
+    """What the setup does for a project, and github.sh for its repositories."""
     command = [str(program), "git-rules", str(root / "repositories.json")]
     (root / "rules").write_bytes(subprocess.check_output(command))
     helper = root / "bin/git-remote-sleipnr"

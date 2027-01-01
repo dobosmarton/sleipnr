@@ -1,6 +1,6 @@
 """The shared files of one project folder, seen the same way on this Mac and on the server.
 
-setup.sh also installs this file on the server, so it needs nothing but Python itself.
+The setup also installs this file on the server, so it needs nothing but Python itself.
 """
 
 import hashlib

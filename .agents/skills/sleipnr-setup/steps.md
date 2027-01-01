@@ -61,7 +61,7 @@ A page opens where the pilot signs in and then clicks **Connect**. The wizard ap
 
 ## Software
 
-Takes a few minutes. Tailscale asks the pilot once per 12 hours to confirm the sign-in in the browser. "The signing key of … changed" is a reason to stop: check on the maker's site whether they announced a new key.
+Takes a few minutes. Tailscale asks the pilot once per 12 hours to confirm the sign-in in the browser. "the signing key of … changed" is a reason to stop: check on the maker's site whether they announced a new key.
 
 "Waiting until the server has updated itself" is normal in the first minutes after a start, and can take a few minutes. A new version of Tailscale can cut off a later step for a moment: run the same command again.
 

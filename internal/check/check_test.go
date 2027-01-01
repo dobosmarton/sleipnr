@@ -128,6 +128,7 @@ var waysToFail = map[string][]wrong{
 	"p1 can't use cron, which runs outside its network": {
 		isRefused("as p1: crontab -l"), says("as p1: crontab -l", "* * * * * date"),
 	},
+	"p1 can't hold back the server's updates": {works("as p1: test -r /var/lib/apt/daily_lock")},
 	"p1's file account only exchanges shared files": {
 		says("root: su -l p1-files -c echo a shell is open", "a shell is open"),
 		says("root: su -l p1-files -c echo a shell is open", ""),

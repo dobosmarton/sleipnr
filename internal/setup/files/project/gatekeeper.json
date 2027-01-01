@@ -1,0 +1,9 @@
+{
+  "github": "https://github.com",
+  "api": "https://api.github.com",
+  "state": "/var/lib/sleipnr/github/{{.Name}}",
+  "keys": "/etc/sleipnr/github/{{.Name}}/keys",
+  "work": "/home/{{.Name}}/work",
+  "shared_list": "/etc/sleipnr/files/{{.Name}}.json",
+  "repositories": "/etc/sleipnr/github/{{.Name}}/repositories.json"
+}

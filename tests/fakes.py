@@ -31,13 +31,6 @@ LINK = "https://login.tailscale.com/a/abc123"
 only_on_a_mac = pytest.mark.skipif(sys.platform != "darwin", reason="asks macOS itself")
 
 
-def shell_function(script: str, name: str) -> str:
-    """One function of a shell script, on one line or on several."""
-    found = re.search(rf"^{name}\(\) \{{(?:.*\}}|\n[\s\S]*?\n\}})$", script, re.M)
-    assert found, f"the script has no {name}"
-    return found[0]
-
-
 CLIENT = GitHubAccount(login="ann-client", name="Ann", email="ann@client.example")
 # It answers from the files that FakeGitHub writes. What an account may see depends on the
 # token it is asked with, as on GitHub.

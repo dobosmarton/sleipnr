@@ -1,6 +1,6 @@
 """The list of what a project shares. share.sh saves it, and only the admin can change it.
 
-setup.sh also installs this file on the server, so it needs nothing but Python itself.
+The setup also installs this file on the server, so it needs nothing but Python itself.
 """
 
 import json

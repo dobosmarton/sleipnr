@@ -1,0 +1,5 @@
+[Unit]
+Description=Power off when no project is working
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/sleipnr-idle

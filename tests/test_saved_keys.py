@@ -7,6 +7,7 @@ from pathlib import Path
 from fakes import FakeApi, open_repository
 from lib.common import parse
 from lib.key_store import NO_KEY_YET, SavedKey
+from lib.server_program import ROOT
 
 KEY = "github_pat_made_up"
 NOWHERE = "http://127.0.0.1:1"
@@ -64,3 +65,15 @@ def test_a_reason_is_all_that_it_says_if_it_cannot_look(
     assert done.returncode == 1
     assert done.stderr.startswith("GitHub gives no proper answer: ")
     assert done.stderr.count("\n") == 1
+
+
+def test_it_understands_the_settings_that_a_setup_writes(
+    tmp_path: Path, go_program: Path
+) -> None:
+    """Nobody has named a repository yet, so there is no key to look at."""
+    written = ROOT / "internal/setup/files/project/gatekeeper.json"
+    settings = tmp_path / "settings.json"
+    settings.write_text(written.read_text().replace("{{.Name}}", "p1"))
+    look = [str(go_program), "saved-keys", "p1", str(settings)]
+    done = subprocess.run(look, capture_output=True, text=True, check=False)
+    assert (done.returncode, done.stdout, done.stderr) == (0, "", "")

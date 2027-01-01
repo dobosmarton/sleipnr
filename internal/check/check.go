@@ -95,6 +95,7 @@ func (s server) checkAccount(ctx context.Context, r *report, project string, pro
 	r.check(project+" can't ask AWS about the server", s.knowsNothingFromAWS(ctx, project))
 	r.check(project+" can't use the server's Tailscale", s.as(project).isRefused(ctx, "tailscale", "status"))
 	r.check(project+" can't use cron, which runs outside its network", s.hasNoCron(ctx, project))
+	r.check(project+" can't hold back the server's updates", s.canNotHoldUpdates(ctx, project))
 	r.check(project+"'s file account only exchanges shared files", s.onlyExchangesFiles(ctx, project))
 	r.check(project+"'s file account has no other rights", s.hasNoOtherRights(ctx, project+"-files", project))
 	r.check(project+" can't change what is shared", s.listIsTheAdmins(ctx, project))

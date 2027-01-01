@@ -2,6 +2,7 @@
 
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,7 +12,9 @@ from lib.common import INFRA, InfraError
 
 NAME: Final = "sleipnr-server"
 ROOT: Final = INFRA.parent
-SOURCES: Final = ("go.*", "cmd/**/*.go", "internal/**/*.go")
+GO_CODE: Final = ("go.*", "cmd/**/*.go", "infra/*.go", "internal/**/*.go")
+# Where the code names other files that become a part of the program.
+EMBEDS: Final = re.compile(r"^//go:embed (.+)$", re.MULTILINE)
 # Without C, the program needs nothing that a server might have in another version.
 TARGET: Final = {"GOOS": "linux", "GOARCH": "arm64", "CGO_ENABLED": "0"}
 # The same code gives the same program, whatever the folder is and whatever is committed.
@@ -23,14 +26,37 @@ class BuildError(InfraError):
     pass
 
 
+def sources(root: Path = ROOT) -> list[Path]:
+    """Everything that the program is made of: Go code, and the files that it embeds."""
+    code = {
+        file
+        for pattern in GO_CODE
+        for file in root.glob(pattern)
+        if not file.name.endswith("_test.go")
+    }
+    embedded = {
+        file
+        for source in code
+        for names in EMBEDS.findall(source.read_text())
+        for name in names.split()
+        for file in files_in(source.parent / name)
+    }
+    return sorted(code | embedded)
+
+
+def files_in(place: Path) -> list[Path]:
+    """Go leaves out the hidden ones in a folder, such as those that macOS makes."""
+    if not place.is_dir():
+        return [place]
+    return [file for file in place.rglob("[!._]*") if file.is_file()]
+
+
 def fingerprint(root: Path = ROOT) -> str:
     """Changes with the code. It needs no build, so it also works before Go is there."""
-    files = (file for pattern in SOURCES for file in sorted(root.glob(pattern)))
     digest = hashlib.sha256()
-    for file in files:
-        if not file.name.endswith("_test.go"):
-            name = str(file.relative_to(root))
-            digest.update(f"{name}\0{file.read_text()}\0".encode())
+    for file in sources(root):
+        name = str(file.relative_to(root))
+        digest.update(f"{name}\0{file.read_text()}\0".encode())
     return digest.hexdigest()
 
 

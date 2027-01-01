@@ -1,0 +1,5 @@
+// Ubuntu looks for security updates once a day, and installs them.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+// Ubuntu only updates its own packages. Tailscale is the only way into this server, so it counts too.
+Unattended-Upgrade::Origins-Pattern:: "site=pkgs.tailscale.com";

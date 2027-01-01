@@ -1,0 +1,9 @@
+[Unit]
+Description=Exchanges shared files with the Mac
+CollectMode=inactive-or-failed
+[Service]
+ExecStart=/usr/bin/python3 -Es /usr/local/lib/sleipnr/exchange.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+UMask=0077

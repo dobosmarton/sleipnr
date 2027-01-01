@@ -203,8 +203,7 @@ class TestSoftware:
     def test_the_newest_setup_is_done(
         self, context: Context, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _, setup_id = servers.setup_script(DEV1)
-        newest = Facts(frozenset({f"setup {setup_id}"}))
+        newest = Facts(frozenset({f"setup {servers.setup_id(DEV1)}"}))
         monkeypatch.setattr(Context, "facts", lambda _self: newest)
         assert "Claude Code" in machine.check_software(context)
 

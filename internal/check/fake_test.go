@@ -117,6 +117,7 @@ func (f *fakeServer) addServer() {
 	f.files["etc/machine-id"].ModTime = time.Now().Add(-30 * 24 * time.Hour)
 	f.write("var/lib/apt/periodic/update-success-stamp", "")
 	f.write("var/lib/apt/periodic/upgrade-stamp", "")
+	f.write("var/lib/apt/daily_lock", "")
 }
 
 func (f *fakeServer) addProject(project, process, address string) {
@@ -136,6 +137,7 @@ func (f *fakeServer) addProject(project, process, address string) {
 		"test -w /run/sleipnr-github/" + project + "/gate": "",
 	})
 	f.refuse("as "+project, "sudo -n true", "ls /home/ubuntu", "tailscale status", "test -w "+list,
+		"test -r /var/lib/apt/daily_lock",
 		"ls /etc/sleipnr/github/"+project, "ls /var/lib/sleipnr/github/"+project,
 		"busctl call org.freedesktop.systemd1 /org/freedesktop/systemd1 "+
 			"org.freedesktop.systemd1.Manager GetUnitProcesses s cron.service",

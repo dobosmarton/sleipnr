@@ -66,6 +66,16 @@ func (s server) updatesItself(ctx context.Context) error {
 	)
 }
 
+// canNotHoldUpdates is about the lock that Ubuntu's updates wait for. Whoever can open the file can
+// take it, also without the right to write there.
+func (s server) canNotHoldUpdates(ctx context.Context, project string) error {
+	const lock = "/var/lib/apt/daily_lock"
+	if err := s.isThere(lock); err != nil {
+		return err
+	}
+	return s.as(project).isRefused(ctx, "test", "-r", lock)
+}
+
 func (s server) updatesSoonAfterAStart(ctx context.Context) error {
 	const unit = "apt-daily-upgrade"
 	if err := s.startsByItself(ctx, unit+".timer"); err != nil {

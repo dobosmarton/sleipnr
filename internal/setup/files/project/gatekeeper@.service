@@ -1,0 +1,35 @@
+# Each connection gets a program of its own, which ends with it.
+[Unit]
+Description=Gatekeeper between {{.Name}} and GitHub
+CollectMode=inactive-or-failed
+[Service]
+User={{.Name}}-github
+UMask=0077
+ExecStart=/usr/local/lib/sleipnr/sleipnr-server gate /etc/sleipnr/github/{{.Name}}/settings.json
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+RuntimeMaxSec=30min
+# It reads what the project sends, so it sees and reaches only what it needs. This list is all that
+# there is for it. The disk itself must never be in it, because of the right below.
+TemporaryFileSystem=/:ro
+BindReadOnlyPaths=/usr /bin /lib /dev/null /dev/urandom
+BindReadOnlyPaths=/etc/passwd /etc/group /etc/ssl/openssl.cnf /etc/ssl/certs
+# The server's own resolv.conf names its localhost, which is closed below.
+BindReadOnlyPaths=/etc/nsswitch.conf /etc/sleipnr/resolve/stub-resolv.conf:/etc/resolv.conf
+BindReadOnlyPaths=/etc/sleipnr/github/{{.Name}} -/etc/sleipnr/files/{{.Name}}.json -/home/{{.Name}}/work
+BindPaths=/var/lib/sleipnr/github/{{.Name}}
+DevicePolicy=closed
+# The project's files are private, and it has to compare them with what the project publishes. This
+# right only reads. Together with open_by_handle_at it would also find files that aren't listed.
+AmbientCapabilities=CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+SystemCallFilter=@system-service
+SystemCallFilter=~open_by_handle_at
+SystemCallErrorNumber=EPERM
+NoNewPrivileges=yes
+RestrictNamespaces=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+# The internet, but not this server, the tailnet or what AWS tells about the server.
+IPAddressDeny=localhost link-local multicast 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 100.64.0.0/10 fc00::/7
+IPAddressAllow=169.254.169.253

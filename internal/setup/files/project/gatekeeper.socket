@@ -1,0 +1,10 @@
+[Unit]
+Description=Where {{.Name}} reaches its gatekeeper
+[Socket]
+ListenStream=/run/sleipnr-github/{{.Name}}/gate
+SocketGroup={{.Name}}
+SocketMode=0660
+Accept=yes
+MaxConnections=16
+[Install]
+WantedBy=sockets.target

@@ -1,0 +1,4 @@
+
+# Sleipnr: use the project's own Claude token, never an API key.
+[ ! -f ~/.config/sleipnr/claude.env ] || . ~/.config/sleipnr/claude.env
+unset ANTHROPIC_API_KEY

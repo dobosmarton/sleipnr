@@ -1,0 +1,8 @@
+[Unit]
+Description=Check every five minutes whether any project is working
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=5min
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

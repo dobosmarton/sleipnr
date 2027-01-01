@@ -144,11 +144,10 @@ def join(context: Context) -> None:
 
 def check_software(context: Context) -> str:
     server = context.server()
-    _, setup_id = servers.setup_script(server)
     facts = context.facts()
     if not facts.has_a_setup:
         raise NotYetError("Not all software is installed yet.")
-    if not facts.is_set_up(setup_id):
+    if not facts.is_set_up(servers.setup_id(server)):
         raise NotYetError(
             "The server still has an older setup. That goes on working, and "
             "./sleipnr setup updates it."

@@ -3,6 +3,7 @@
 import json
 import subprocess
 from collections.abc import Callable, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
 
@@ -12,11 +13,6 @@ from lib import server_program, servers, sign_in
 from lib.common import ConfigError, InfraError, read_config
 from lib.devices import Device
 from lib.server_config import Server
-
-
-def fake_build(folder: Path) -> Path:
-    (folder / "program").write_text("the program")
-    return folder / "program"
 
 
 class TestConfig:
@@ -66,49 +62,59 @@ class TestApply:
             servers.apply(FakeAws(inbound=[{"FromPort": 22}]), DEV1)
 
 
+@dataclass(slots=True)
+class FakeServer:
+    """Notes what runs on it as root."""
+
+    works: bool = True
+    ran: list[Sequence[str]] = field(default_factory=list)
+
+    def send(
+        self, _to: Device, account: str, command: Sequence[str], source: IO[bytes]
+    ) -> bool:
+        assert account == "ubuntu"
+        assert source.read() == b"the program"
+        as_root = ("sudo", "bash", "-euc", servers.RUN_PROGRAM, "bash")
+        assert command[: len(as_root)] == as_root
+        self.ran.append(command[len(as_root) :])
+        return self.works
+
+
+@pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> FakeServer:
+    def build(folder: Path) -> Path:
+        (folder / "program").write_text("the program")
+        return folder / "program"
+
+    fake = FakeServer()
+    dev1 = tailnet_with(device("dev1", ["tag:server"]))
+    monkeypatch.setattr(servers, "read_tailnet", lambda: dev1)
+    monkeypatch.setattr(server_program, "build", build)
+    monkeypatch.setattr(servers, "send_to_server", fake.send)
+    return fake
+
+
 class TestSetUp:
-    @staticmethod
-    def fake_server(monkeypatch: pytest.MonkeyPatch, *, takes_files: bool) -> list[str]:
-        """Notes what arrives at the server, in this order."""
-        arrived: list[str] = []
-
-        def send(_to: Device, _as: str, _run: Sequence[str], source: IO[bytes]) -> bool:
-            arrived.append(source.read().decode())
-            return takes_files
-
-        def run(_on: Device, script: str, arguments: Sequence[str]) -> bool:
-            assert script == servers.setup_script(DEV1)[0]
-            arrived.append(f"setup.sh {' '.join(arguments)}")
-            return True
-
-        dev1 = tailnet_with(device("dev1", ["tag:server"]))
-        monkeypatch.setattr(servers, "read_tailnet", lambda: dev1)
-        monkeypatch.setattr(server_program, "build", fake_build)
-        monkeypatch.setattr(servers, "send_to_server", send)
-        monkeypatch.setattr(servers, "run_on_server", run)
-        return arrived
-
-    def test_the_program_arrives_before_the_script_starts(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        arrived = self.fake_server(monkeypatch, takes_files=True)
+    def test_the_server_gets_its_order(self, server: FakeServer) -> None:
         servers.set_up(DEV1)
-        assert arrived == ["the program", "setup.sh dev1 p1"]
+        assert server.ran == [("setup", servers.setup_id(DEV1), "dev1", "p1")]
 
-    def test_without_the_program_the_script_does_not_start(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        arrived = self.fake_server(monkeypatch, takes_files=False)
+    def test_one_that_fails_is_an_error(self, server: FakeServer) -> None:
+        server.works = False
         with pytest.raises(InfraError, match="did not finish"):
             servers.set_up(DEV1)
-        assert arrived == ["the program"]
+
+    @pytest.mark.parametrize("change", [{"name": "dev2"}, {"projects": ["p1", "p2"]}])
+    def test_another_order_has_another_id(self, change: dict[str, object]) -> None:
+        other = DEV1.model_copy(update=change)
+        assert servers.setup_id(other) != servers.setup_id(DEV1)
 
     def test_a_change_in_the_program_needs_a_new_setup(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _, before = servers.setup_script(DEV1)
+        before = servers.setup_id(DEV1)
         monkeypatch.setattr(server_program, "fingerprint", lambda: "another one")
-        assert servers.setup_script(DEV1)[1] != before
+        assert servers.setup_id(DEV1) != before
 
 
 class TestConnect:
@@ -160,41 +166,27 @@ class TestCheck:
         with pytest.raises(InfraError, match=problem):
             servers.check_project(tailnet_with(*others), "dev1-p1")
 
-    @pytest.fixture
-    def sent(self, monkeypatch: pytest.MonkeyPatch) -> list[Sequence[str]]:
-        """A server on which a test fails. Notes what runs there."""
-        sent: list[Sequence[str]] = []
-
-        def send(_to: Device, _as: str, run: Sequence[str], source: IO[bytes]) -> bool:
-            assert source.read() == b"the program"
-            sent.append(run)
-            return False
-
-        dev1 = tailnet_with(device("dev1", ["tag:server"]))
-        monkeypatch.setattr(servers, "read_tailnet", lambda: dev1)
-        monkeypatch.setattr(servers, "is_open", lambda _, port: port == 22)
-        monkeypatch.setattr(server_program, "build", fake_build)
-        monkeypatch.setattr(servers, "send_to_server", send)
-        return sent
-
     def test_a_failed_test_on_the_server_fails_the_check(
-        self, sent: list[Sequence[str]], capsys: pytest.CaptureFixture[str]
+        self,
+        server: FakeServer,
+        monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
+        server.works = False
+        monkeypatch.setattr(servers, "is_open", lambda _, port: port == 22)
         with pytest.raises(InfraError, match="At least one test failed"):
             servers.check(FakeAws(), DEV1)
-        this_mac = tailnet_with().this_mac.address
-        as_root = ("sudo", "bash", "-euc", servers.RUN_TESTS)
-        assert sent == [(*as_root, "bash", this_mac, "p1")]
+        assert server.ran == [("check", tailnet_with().this_mac.address, "p1")]
         assert "All tests passed" not in capsys.readouterr().out
 
 
-class TestTheTestsOnTheServer:
+class TestTheProgramOnTheServer:
     """Runs the real script, with a folder and a program of its own."""
 
     @staticmethod
     def run(folder: Path, program: str) -> subprocess.CompletedProcess[str]:
-        script = servers.RUN_TESTS.replace(servers.SETUP_FOLDER, str(folder))
-        command = ["bash", "-euc", script, "bash", "100.64.0.1", "p1", "p2"]
+        script = servers.RUN_PROGRAM.replace(servers.SETUP_FOLDER, str(folder))
+        command = ["bash", "-euc", script, "bash", "check", "100.64.0.1", "p1", "p2"]
         return subprocess.run(
             command, input=program, capture_output=True, text=True, check=False
         )
@@ -202,8 +194,10 @@ class TestTheTestsOnTheServer:
     def test_the_program_gets_everything_and_its_result_counts(
         self, tmp_path: Path
     ) -> None:
-        done = self.run(tmp_path / "new", '#!/bin/sh\necho "$@"\nexit 3\n')
+        folder = tmp_path / "new"
+        done = self.run(folder, '#!/bin/sh\necho "$@"\nexit 3\n')
         assert (done.stdout, done.returncode) == ("check 100.64.0.1 p1 p2\n", 3)
+        assert folder.stat().st_mode & 0o777 == 0o700
 
     @pytest.mark.parametrize(
         "program", ["#!/bin/sh\n", "#!/bin/sh\nexit 1\n", "#!/not/there\n"]

@@ -1,9 +1,8 @@
 """Creating, connecting, testing and pausing one client's server."""
 
 import hashlib
-import shlex
 import tempfile
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from pathlib import Path
 from typing import Final
 
@@ -24,7 +23,6 @@ from lib.aws import (
 from lib.common import (
     FOR_AWS,
     FOR_SERVER,
-    INFRA,
     ConfigError,
     InfraError,
     parse,
@@ -53,23 +51,16 @@ from lib.sign_in import open_sign_in_page
 SETUP_PORT: Final = 22
 REX_PORT: Final = 443
 SHELL: Final = ("bash", "-l")
-# Of lib/, only these also run on the server.
-LIB_FOR_SERVER: Final = ("frames", "json_shapes", "shared_folder", "shared_list")
-# setup.sh takes the program from there.
 SETUP_FOLDER: Final = "/var/lib/sleipnr/setup"
-RECEIVE_PROGRAM: Final = f"""
+# The program comes from this Mac each time, so it always fits the code here and not the last
+# setup. Two at once don't disturb each other.
+RUN_PROGRAM: Final = f"""
 install -d -m 0700 {SETUP_FOLDER}
-cat > {SETUP_FOLDER}/{server_program.NAME}
-"""
-# The tests come from this Mac each time, so they always fit the code here and not the last setup.
-# Two checks at once don't disturb each other.
-RUN_TESTS: Final = f"""
-install -d -m 0700 {SETUP_FOLDER}
-program=$(mktemp {SETUP_FOLDER}/check.XXXXXX)
+program=$(mktemp {SETUP_FOLDER}/program.XXXXXX)
 trap 'rm -f "$program"' EXIT
 cat > "$program"
 chmod 0700 "$program"
-"$program" check "$@"
+"$program" "$@" < /dev/null
 """
 # Started by the account's own services, so it is in the project's network and sees what
 # the project's programs see.
@@ -243,53 +234,27 @@ def read_script(name: str) -> str:
     return (FOR_SERVER / name).read_text()
 
 
-def programs() -> dict[str, str]:
-    """The Python for the server, under the names that it gets in its folder there."""
-    shared = (INFRA / "lib" / f"{name}.py" for name in LIB_FOR_SERVER)
-    found = {str(file.relative_to(INFRA)): file.read_text() for file in shared}
-    return {"exchange.py": read_script("exchange.py"), **found}
-
-
-def setup_script(server: Server) -> tuple[str, str]:
-    """The script for the server, and an ID that changes with everything it does."""
-    parts = {
-        "IDLE_CHECK": read_script("idle.sh"),
-        "CLAUDE_LOGIN": read_script("claude_login.sh"),
-        "NETWORK": read_script("network.sh"),
-        "FILE_DOOR": read_script("file_door.py"),
-    }
-    values = "".join(f"{name}={shlex.quote(text)}\n" for name, text in parts.items())
-    for name, text in programs().items():
-        values += f"PROGRAMS[{name}]={shlex.quote(text)}\n"
-    script = f"declare -A PROGRAMS\n{values}{read_script('setup.sh')}"
-    code = server_program.fingerprint()
-    described = "\0".join([script, code, server.name, *server.projects])
-    setup_id = hashlib.sha256(described.encode()).hexdigest()[:16]
-    return f"SETUP_ID={setup_id}\n{script}", setup_id
+def setup_id(server: Server) -> str:
+    """It changes with everything that a setup of this server does."""
+    described = "\0".join([server_program.fingerprint(), server.name, *server.projects])
+    return hashlib.sha256(described.encode()).hexdigest()[:16]
 
 
 def set_up(server: Server) -> None:
-    """Send the server its program, and run setup.sh there."""
     device = online_server(read_tailnet(), server.name)
-    script, _ = setup_script(server)
-    with tempfile.TemporaryDirectory() as folder:
-        with working(f"Building the program for {server.name}"):
-            program = server_program.build(Path(folder))
-        with working(f"Installing on {server.name}"):
-            is_done = send_program(device, program, RECEIVE_PROGRAM) and run_on_server(
-                device, script, [server.name, *server.projects]
-            )
-    if not is_done:
+    order = ("setup", setup_id(server), server.name, *server.projects)
+    if not run_program(device, f"Installing on {server.name}", *order):
         raise ServerError("The setup did not finish. You can run it again.")
 
 
-def send_program(
-    device: Device, program: Path, script: str, arguments: Sequence[str] = ()
-) -> bool:
-    """Run a script that reads the program. It isn't text, so no script can contain it."""
-    command = ("sudo", "bash", "-euc", script, "bash", *arguments)
-    with program.open("rb") as source:
-        return send_to_server(device, ADMIN, command, source)
+def run_program(device: Device, what: str, *arguments: str) -> bool:
+    """Run one part of the program on the server, as root. True if it succeeded."""
+    command = ("sudo", "bash", "-euc", RUN_PROGRAM, "bash", *arguments)
+    with tempfile.TemporaryDirectory() as folder:
+        with working(f"Building the program for {device.name}"):
+            program = server_program.build(Path(folder))
+        with working(what), program.open("rb") as source:
+            return send_to_server(device, ADMIN, command, source)
 
 
 def share(server: Server, project: str) -> None:
@@ -390,13 +355,6 @@ def check_file_account(host: Device, project: str) -> None:
     print(f"ok    {project}'s file account refuses commands, terminals and tunnels")
 
 
-def run_tests(device: Device, arguments: Sequence[str]) -> bool:
-    """Run the tests of internal/check on the server. True if all of them passed."""
-    with tempfile.TemporaryDirectory() as folder:
-        program = server_program.build(Path(folder))
-        return send_program(device, program, RUN_TESTS, arguments)
-
-
 def check(aws: RunAws, server: Server) -> None:
     """Test from outside first: AWS and this Mac. Then test on the server itself."""
     check_firewall(aws, existing_stack(aws, server.stack))
@@ -410,10 +368,8 @@ def check(aws: RunAws, server: Server) -> None:
             f"FAIL  this Mac must reach port {SETUP_PORT} of the server and not {REX_PORT}"
         )
     print("ok    this Mac reaches only the setup port")
-    arguments = [tailnet.this_mac.address, *server.projects]
-    with working(f"Testing {server.name}"):
-        is_right = run_tests(device, arguments)
-    if not is_right:
+    tests = ("check", tailnet.this_mac.address, *server.projects)
+    if not run_program(device, f"Testing {server.name}", *tests):
         raise ServerError("At least one test failed.")
     for project in server.projects:
         check_project(tailnet, project_device(server, project))

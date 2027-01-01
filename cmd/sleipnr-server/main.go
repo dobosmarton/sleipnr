@@ -16,6 +16,7 @@ import (
 	"github.com/dobosmarton/sleipnr/internal/door"
 	"github.com/dobosmarton/sleipnr/internal/gate"
 	"github.com/dobosmarton/sleipnr/internal/protocol"
+	"github.com/dobosmarton/sleipnr/internal/setup"
 )
 
 const usage = `This program belongs to Sleipnr. Its parts start it themselves:
@@ -27,6 +28,8 @@ const usage = `This program belongs to Sleipnr. Its parts start it themselves:
   git-remote REMOTE ADDRESS   brings a project's Git to its gatekeeper
   agent-tools                 offers the gatekeeper's tools to an agent
   check MAC PROJECT...        tests that this server is complete and closed, as root
+  setup ID SERVER PROJECT...  installs Sleipnr on this server, as root
+  prepare-home                brings a project what its agent needs, as that project
 `
 
 const (
@@ -60,6 +63,10 @@ func run(ctx context.Context, program string, arguments []string) int {
 		err = door.ServeTools(ctx, os.Stdin, os.Stdout)
 	case command == "check" && len(rest) >= 2:
 		err = check.Run(ctx, rest[0], rest[1:], os.Stdout)
+	case command == "setup" && len(rest) >= 3:
+		err = setup.Run(ctx, setup.Order{ID: rest[0], Server: rest[1], Projects: rest[2:], Program: program}, os.Stdout)
+	case command == setup.PrepareHomeCommand && len(rest) == 0:
+		err = setup.PrepareHome(ctx, os.Getenv("HOME"), os.Stdout)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return wrongUse

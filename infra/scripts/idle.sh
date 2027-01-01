@@ -1,5 +1,5 @@
 #!/bin/bash
-# Powers the server off when nobody works on it, so AWS stops charging for it. setup.sh installs
+# Powers the server off when nobody works on it, so AWS stops charging for it. The setup installs
 # it, and it runs every five minutes. Files and conversations stay.
 #
 # Work means that a terminal had input or output, or that the accounts used the processor. After a

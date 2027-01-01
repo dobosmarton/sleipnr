@@ -1,6 +1,6 @@
 """Checks that something read as JSON has the shape that the code expects.
 
-setup.sh also installs this file on the server, so it needs nothing but Python itself.
+The setup also installs this file on the server, so it needs nothing but Python itself.
 """
 
 

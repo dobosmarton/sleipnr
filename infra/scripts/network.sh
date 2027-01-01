@@ -2,7 +2,7 @@
 # Gives one project a network of its own. Its "localhost" is then a different place from that of
 # the server and of every other project, so nobody else can open the sites it runs.
 #
-# setup.sh installs this as sleipnr-network, and systemd runs it before the project's services.
+# The setup installs this as sleipnr-network, and systemd runs it before the project's services.
 # It can run again at any time: it renews the rules and keeps a network that is already there.
 #
 #   sleipnr-network p1

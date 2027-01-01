@@ -1,0 +1,9 @@
+# What lets the Mac exchange the files that a project shares, and nothing else. See file_door.py.
+[Unit]
+Description=Where the Mac asks for shared files
+[Socket]
+ListenStream=/run/sleipnr-files/%u/exchange
+SocketMode=0666
+Accept=yes
+[Install]
+WantedBy=sockets.target

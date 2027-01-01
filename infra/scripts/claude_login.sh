@@ -1,6 +1,6 @@
 #!/bin/bash
 # Signs one project in to Claude. You run it yourself in a terminal, as the project's account.
-# setup.sh installs it as sleipnr-claude-login.
+# The setup installs it as sleipnr-claude-login.
 #
 # The token stays on this server: nothing else reads it, and it is only saved if it works.
 set -euo pipefail
