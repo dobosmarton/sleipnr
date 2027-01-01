@@ -3,7 +3,7 @@
 import hashlib
 import shlex
 import tempfile
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Final
 
@@ -60,6 +60,16 @@ SETUP_FOLDER: Final = "/var/lib/sleipnr/setup"
 RECEIVE_PROGRAM: Final = f"""
 install -d -m 0700 {SETUP_FOLDER}
 cat > {SETUP_FOLDER}/{server_program.NAME}
+"""
+# The tests come from this Mac each time, so they always fit the code here and not the last setup.
+# Two checks at once don't disturb each other.
+RUN_TESTS: Final = f"""
+install -d -m 0700 {SETUP_FOLDER}
+program=$(mktemp {SETUP_FOLDER}/check.XXXXXX)
+trap 'rm -f "$program"' EXIT
+cat > "$program"
+chmod 0700 "$program"
+"$program" check "$@"
 """
 # Started by the account's own services, so it is in the project's network and sees what
 # the project's programs see.
@@ -266,18 +276,20 @@ def set_up(server: Server) -> None:
         with working(f"Building the program for {server.name}"):
             program = server_program.build(Path(folder))
         with working(f"Installing on {server.name}"):
-            is_done = send_program(device, program) and run_on_server(
+            is_done = send_program(device, program, RECEIVE_PROGRAM) and run_on_server(
                 device, script, [server.name, *server.projects]
             )
     if not is_done:
         raise ServerError("The setup did not finish. You can run it again.")
 
 
-def send_program(device: Device, program: Path) -> bool:
-    """It isn't text like the rest, so it can't be a part of setup.sh."""
-    receive = ("sudo", "sh", "-euc", RECEIVE_PROGRAM)
+def send_program(
+    device: Device, program: Path, script: str, arguments: Sequence[str] = ()
+) -> bool:
+    """Run a script that reads the program. It isn't text, so no script can contain it."""
+    command = ("sudo", "bash", "-euc", script, "bash", *arguments)
     with program.open("rb") as source:
-        return send_to_server(device, ADMIN, receive, source)
+        return send_to_server(device, ADMIN, command, source)
 
 
 def share(server: Server, project: str) -> None:
@@ -378,8 +390,15 @@ def check_file_account(host: Device, project: str) -> None:
     print(f"ok    {project}'s file account refuses commands, terminals and tunnels")
 
 
+def run_tests(device: Device, arguments: Sequence[str]) -> bool:
+    """Run the tests of internal/check on the server. True if all of them passed."""
+    with tempfile.TemporaryDirectory() as folder:
+        program = server_program.build(Path(folder))
+        return send_program(device, program, RUN_TESTS, arguments)
+
+
 def check(aws: RunAws, server: Server) -> None:
-    """Test from outside first: AWS and this Mac. Then run check.sh on the server."""
+    """Test from outside first: AWS and this Mac. Then test on the server itself."""
     check_firewall(aws, existing_stack(aws, server.stack))
     print("ok    the AWS firewall has no inbound rule")
     tailnet = read_tailnet()
@@ -393,7 +412,7 @@ def check(aws: RunAws, server: Server) -> None:
     print("ok    this Mac reaches only the setup port")
     arguments = [tailnet.this_mac.address, *server.projects]
     with working(f"Testing {server.name}"):
-        is_right = run_on_server(device, read_script("check.sh"), arguments)
+        is_right = run_tests(device, arguments)
     if not is_right:
         raise ServerError("At least one test failed.")
     for project in server.projects:

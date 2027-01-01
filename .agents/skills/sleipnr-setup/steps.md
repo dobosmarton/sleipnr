@@ -135,4 +135,4 @@ Asks once whether AWS may copy the disk every night, for about $1 a month. It sa
 
 ## Final check
 
-Tests the firewall, the accounts, the network and each project. Every `FAIL` names one thing. `uv run infra/server.py check private/NAME.json` repeats only this part.
+Tests the firewall, the accounts, the network and each project. Every `FAIL` names one thing, and the line below it says why. `uv run infra/server.py check private/NAME.json` repeats only this part.

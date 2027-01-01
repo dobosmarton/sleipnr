@@ -47,6 +47,13 @@ linters:
               desc: The door only talks to the gate, with internal/protocol.
             - pkg: github.com/dobosmarton/sleipnr/internal/github
               desc: Only the gate may talk to GitHub.
+        # It looks at the others from outside. With their code, it would share their mistakes.
+        check-knows-no-other-part:
+          files:
+            - "**/internal/check/*.go"
+          deny:
+            - pkg: github.com/dobosmarton/sleipnr/internal/
+              desc: A test must not use the code that it tests.
     gocognit:
       min-complexity: 15
     govet:

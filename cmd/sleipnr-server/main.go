@@ -12,6 +12,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/dobosmarton/sleipnr/internal/check"
 	"github.com/dobosmarton/sleipnr/internal/door"
 	"github.com/dobosmarton/sleipnr/internal/gate"
 	"github.com/dobosmarton/sleipnr/internal/protocol"
@@ -25,6 +26,7 @@ const usage = `This program belongs to Sleipnr. Its parts start it themselves:
   git-rules LIST              writes the rules that lead a project's Git to its gatekeeper
   git-remote REMOTE ADDRESS   brings a project's Git to its gatekeeper
   agent-tools                 offers the gatekeeper's tools to an agent
+  check MAC PROJECT...        tests that this server is complete and closed, as root
 `
 
 const (
@@ -56,6 +58,8 @@ func run(ctx context.Context, program string, arguments []string) int {
 		err = door.BringGit(ctx, rest[0], rest[1], os.Stdin, os.Stdout)
 	case command == "agent-tools" && len(rest) == 0:
 		err = door.ServeTools(ctx, os.Stdin, os.Stdout)
+	case command == "check" && len(rest) >= 2:
+		err = check.Run(ctx, rest[0], rest[1:], os.Stdout)
 	default:
 		fmt.Fprint(os.Stderr, usage)
 		return wrongUse

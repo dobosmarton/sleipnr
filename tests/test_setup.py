@@ -8,7 +8,7 @@ from pathlib import Path
 
 from fakes import INFRA, shell_function
 from lib import server_program
-from lib.servers import RECEIVE_PROGRAM, SETUP_FOLDER
+from lib.servers import RECEIVE_PROGRAM, RUN_TESTS, SETUP_FOLDER
 
 SETUP = (INFRA / "scripts/setup.sh").read_text()
 
@@ -29,7 +29,7 @@ GATEKEEPER = written_to("/etc/systemd/system/$unit@.service")
 def test_the_program_arrives_in_the_folder_of_the_setup(tmp_path: Path) -> None:
     folder = tmp_path / "setup"
     receive = RECEIVE_PROGRAM.replace(SETUP_FOLDER, str(folder))
-    subprocess.run(["sh", "-euc", receive], input=b"the program", check=True)
+    subprocess.run(["bash", "-euc", receive], input=b"the program", check=True)
     assert (folder / server_program.NAME).read_bytes() == b"the program"
     assert folder.stat().st_mode & 0o777 == 0o700
 
@@ -68,8 +68,16 @@ def test_the_program_knows_every_part_that_a_script_starts(go_program: Path) -> 
         *re.findall(r"^ExecStart=\$program (\S+)", SETUP, re.MULTILINE),
         *re.findall(r"^  add_command \S+ (\S+)$", SETUP, re.MULTILINE),
         *re.findall(rf"^ +{re.escape(f'{library}/{place}')} (\S+)", others, re.M),
+        *re.findall(r'^"\$program" (\S+)', RUN_TESTS, re.MULTILINE),
     }
-    assert started == {"gate", "git-remote", "agent-tools", "git-rules", "saved-keys"}
+    assert started == {
+        "gate",
+        "git-remote",
+        "agent-tools",
+        "git-rules",
+        "saved-keys",
+        "check",
+    }
     usage = subprocess.run([go_program], capture_output=True, text=True, check=False)
     assert started <= set(re.findall(r"^  (\S+)", usage.stderr, re.MULTILINE))
 

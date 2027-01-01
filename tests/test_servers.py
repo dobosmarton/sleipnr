@@ -1,6 +1,7 @@
 """Offline tests. No test reaches AWS, Tailscale or a server."""
 
 import json
+import subprocess
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import IO
@@ -11,6 +12,11 @@ from lib import server_program, servers, sign_in
 from lib.common import ConfigError, InfraError, read_config
 from lib.devices import Device
 from lib.server_config import Server
+
+
+def fake_build(folder: Path) -> Path:
+    (folder / "program").write_text("the program")
+    return folder / "program"
 
 
 class TestConfig:
@@ -66,10 +72,6 @@ class TestSetUp:
         """Notes what arrives at the server, in this order."""
         arrived: list[str] = []
 
-        def build(folder: Path) -> Path:
-            (folder / "program").write_text("the program")
-            return folder / "program"
-
         def send(_to: Device, _as: str, _run: Sequence[str], source: IO[bytes]) -> bool:
             arrived.append(source.read().decode())
             return takes_files
@@ -81,7 +83,7 @@ class TestSetUp:
 
         dev1 = tailnet_with(device("dev1", ["tag:server"]))
         monkeypatch.setattr(servers, "read_tailnet", lambda: dev1)
-        monkeypatch.setattr(server_program, "build", build)
+        monkeypatch.setattr(server_program, "build", fake_build)
         monkeypatch.setattr(servers, "send_to_server", send)
         monkeypatch.setattr(servers, "run_on_server", run)
         return arrived
@@ -157,6 +159,59 @@ class TestCheck:
         monkeypatch.setattr(servers, "is_open", lambda _, port: port in open_ports)
         with pytest.raises(InfraError, match=problem):
             servers.check_project(tailnet_with(*others), "dev1-p1")
+
+    @pytest.fixture
+    def sent(self, monkeypatch: pytest.MonkeyPatch) -> list[Sequence[str]]:
+        """A server on which a test fails. Notes what runs there."""
+        sent: list[Sequence[str]] = []
+
+        def send(_to: Device, _as: str, run: Sequence[str], source: IO[bytes]) -> bool:
+            assert source.read() == b"the program"
+            sent.append(run)
+            return False
+
+        dev1 = tailnet_with(device("dev1", ["tag:server"]))
+        monkeypatch.setattr(servers, "read_tailnet", lambda: dev1)
+        monkeypatch.setattr(servers, "is_open", lambda _, port: port == 22)
+        monkeypatch.setattr(server_program, "build", fake_build)
+        monkeypatch.setattr(servers, "send_to_server", send)
+        return sent
+
+    def test_a_failed_test_on_the_server_fails_the_check(
+        self, sent: list[Sequence[str]], capsys: pytest.CaptureFixture[str]
+    ) -> None:
+        with pytest.raises(InfraError, match="At least one test failed"):
+            servers.check(FakeAws(), DEV1)
+        this_mac = tailnet_with().this_mac.address
+        as_root = ("sudo", "bash", "-euc", servers.RUN_TESTS)
+        assert sent == [(*as_root, "bash", this_mac, "p1")]
+        assert "All tests passed" not in capsys.readouterr().out
+
+
+class TestTheTestsOnTheServer:
+    """Runs the real script, with a folder and a program of its own."""
+
+    @staticmethod
+    def run(folder: Path, program: str) -> subprocess.CompletedProcess[str]:
+        script = servers.RUN_TESTS.replace(servers.SETUP_FOLDER, str(folder))
+        command = ["bash", "-euc", script, "bash", "100.64.0.1", "p1", "p2"]
+        return subprocess.run(
+            command, input=program, capture_output=True, text=True, check=False
+        )
+
+    def test_the_program_gets_everything_and_its_result_counts(
+        self, tmp_path: Path
+    ) -> None:
+        done = self.run(tmp_path / "new", '#!/bin/sh\necho "$@"\nexit 3\n')
+        assert (done.stdout, done.returncode) == ("check 100.64.0.1 p1 p2\n", 3)
+
+    @pytest.mark.parametrize(
+        "program", ["#!/bin/sh\n", "#!/bin/sh\nexit 1\n", "#!/not/there\n"]
+    )
+    def test_the_program_is_gone_afterwards(self, tmp_path: Path, program: str) -> None:
+        done = self.run(tmp_path, program)
+        assert (done.returncode == 0) == (program == "#!/bin/sh\n")
+        assert list(tmp_path.iterdir()) == []
 
 
 class TestConnectingAProject:
