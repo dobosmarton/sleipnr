@@ -122,6 +122,9 @@ func TestAPlanSaysWhatAWSCouldNotDo(t *testing.T) {
 			t.Errorf("%s: got %v, %v", reason, changes, err)
 		}
 	}
+}
+
+func TestAPlanWithoutChangesSaysSo(t *testing.T) {
 	if said := Describe(nil); said != "AWS already matches the code." {
 		t.Errorf("got %q", said)
 	}
@@ -226,6 +229,9 @@ func TestAStackMustBeThere(t *testing.T) {
 	if _, err := aws.account().Existing(t.Context(), "wake-dev1"); err == nil || !strings.Contains(err.Error(), "no stack called wake-dev1") {
 		t.Errorf("got %v", err)
 	}
+}
+
+func TestAMissingOutputIsAProblem(t *testing.T) {
 	if _, err := (Stack{}).Output("Address"); err == nil {
 		t.Error("it found an output")
 	}

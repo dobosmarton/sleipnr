@@ -21,6 +21,9 @@ const (
 	giveUpAfter = 15 * time.Minute
 	// A draft is deleted also after Ctrl-C.
 	cleanUpWithin = time.Minute
+
+	draftIsReady = "CREATE_COMPLETE"
+	draftFailed  = "FAILED"
 )
 
 var noChanges = regexp.MustCompile(`didn't contain changes|No updates are to be performed`)
@@ -66,10 +69,10 @@ type draft struct {
 	} `json:"Changes"`
 }
 
-func (d draft) isReady() bool { return d.Status == "CREATE_COMPLETE" || d.Status == "FAILED" }
+func (d draft) isDone() bool { return d.Status == draftIsReady || d.Status == draftFailed }
 
 func (d draft) changes() ([]Change, error) {
-	if d.Status == "FAILED" && !noChanges.MatchString(d.Reason) {
+	if d.Status == draftFailed && !noChanges.MatchString(d.Reason) {
 		return nil, errors.New("AWS could not plan the change: " + d.Reason)
 	}
 	changes := make([]Change, len(d.Changes))
@@ -125,7 +128,7 @@ func (a Account) compared(ctx context.Context, named []string) (draft, error) {
 	defer cancel()
 	for {
 		found, err := Read[draft](a.Ask(ctx, slices.Concat([]string{"cloudformation", "describe-change-set"}, named)...))
-		if err != nil || found.isReady() {
+		if err != nil || found.isDone() {
 			return found, err
 		}
 		select {

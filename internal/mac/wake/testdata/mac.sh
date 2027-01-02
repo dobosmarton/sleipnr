@@ -14,6 +14,9 @@ case "$name $1" in
     [ -f secret ] || exit 44
     if [ "$1" = delete-generic-password ]; then rm secret; else cat secret; fi
     ;;
+  "launchctl bootstrap") touch started ;;
+  "launchctl bootout") rm started ;;
+  "launchctl print") [ -f started ] ;;
   "shortcuts list") [ ! -f added ] || cat added ;;
   "shortcuts sign") cp "$5" "$7" ;;
   open*) cp "$1" opened ;;

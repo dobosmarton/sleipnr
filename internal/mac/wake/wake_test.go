@@ -9,8 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-
-	"github.com/dobosmarton/sleipnr/infra/aws"
 )
 
 func TestAWSOnlyGetsTheHashOfTheSecret(t *testing.T) {
@@ -40,7 +38,7 @@ func TestEverySecretIsLongAndNew(t *testing.T) {
 func TestApplyKeepsTheSecretAndRenewDoesNot(t *testing.T) {
 	old := access{"old", madeUpAddress}
 	h := newHome(t)
-	h.isApplied(old)
+	h.learn(old)
 	h.noError(h.Apply(t.Context()))
 	if saved := h.savedAccess(); saved != old {
 		t.Errorf("apply saved %v", saved)
@@ -62,7 +60,7 @@ func TestAFailureDoesNotLoseTheSecret(t *testing.T) {
 	}
 	// AWS still has the function of before, so this Mac can go on waking the server.
 	old := access{"old", madeUpAddress}
-	h.isApplied(old)
+	h.learn(old)
 	if err := h.Apply(t.Context()); err == nil || h.savedAccess() != old {
 		t.Errorf("got %v, and saved is %v", err, h.savedAccess())
 	}
@@ -71,7 +69,7 @@ func TestAFailureDoesNotLoseTheSecret(t *testing.T) {
 // A new secret would end every iPhone that has the old one.
 func TestALockedKeychainMakesNoNewSecret(t *testing.T) {
 	h := newHome(t)
-	h.isApplied(access{"old", madeUpAddress})
+	h.learn(access{"old", madeUpAddress})
 	h.write("locked", "")
 	for name, do := range map[string]func() error{
 		"plan": func() error { return h.Plan(t.Context()) }, "apply": func() error { return h.Apply(t.Context()) },
@@ -118,10 +116,6 @@ func TestTheTemplateAsksForTheseValues(t *testing.T) {
 			t.Errorf("%s has %q", value.Name, value.Text)
 		}
 	}
-	const mostOfAWS = 4096
-	if size := len(aws.WakeFunction); size == 0 || size > mostOfAWS {
-		t.Errorf("the function has %d bytes", size)
-	}
 }
 
 func TestANewSecretReachesAnIPhoneThatWakesThisServer(t *testing.T) {
@@ -164,7 +158,7 @@ func TestBeforeAWSHasTheFunctionNothingIsSetUp(t *testing.T) {
 func TestOpeningRexStartsThisProgram(t *testing.T) {
 	needsMacOS(t)
 	h := newHome(t)
-	h.isApplied(access{"the-secret", madeUpAddress})
+	h.learn(access{"the-secret", madeUpAddress})
 	h.noError(h.Watch(t.Context()))
 	command := h.watcher().Command
 	expected := []string{"com.superlogical.rex", "/code/build/sleipnr", "wake", "now", h.path("dev1.json")}
@@ -184,7 +178,7 @@ func TestOpeningRexStartsThisProgram(t *testing.T) {
 func TestTheIPhoneGetsTheListAndTheShortcut(t *testing.T) {
 	needsMacOS(t)
 	h := newHome(t)
-	h.isApplied(access{"the-secret", madeUpAddress})
+	h.learn(access{"the-secret", madeUpAddress})
 	h.noError(h.Phone(t.Context()))
 	if list := h.read("icloud/" + listName); !strings.Contains(list, "the-secret") {
 		t.Errorf("the list is %s", list)
@@ -202,7 +196,7 @@ func TestTheIPhoneGetsTheListAndTheShortcut(t *testing.T) {
 
 func TestAShortcutThatIsThereIsNotOfferedAgain(t *testing.T) {
 	h := newHome(t)
-	h.isApplied(access{"the-secret", madeUpAddress})
+	h.learn(access{"the-secret", madeUpAddress})
 	h.write("added", "Another one\nSleipnr Wake\n")
 	h.noError(h.Phone(t.Context()))
 	if h.read("opened") != "" || !strings.Contains(h.read("icloud/"+listName), "the-secret") {

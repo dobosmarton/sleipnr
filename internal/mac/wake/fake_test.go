@@ -81,13 +81,15 @@ func (h *home) signedIn(profile, region string) stacks.Ask {
 			return json.Marshal(map[string]string{"TemplateBody": aws.WakeTemplate})
 		case "filter-log-events":
 			if !slices.Contains(words, "/sleipnr/wake-dev1") || !slices.Contains(words, `"iPhone called."`) {
-				return nil, fmt.Errorf("nobody asks for %q", words)
+				return nil, fmt.Errorf("nobody asks AWS for %q", words)
 			}
 			return []byte(`{"events": ` + h.calls + `}`), nil
 		case "describe-change-set":
 			return []byte(`{"Status": "CREATE_COMPLETE", "Changes": [{"ResourceChange": {"Action": "Modify"}}]}`), nil
-		default:
+		case "create-change-set", "delete-change-set", "wait":
 			return nil, nil
+		default:
+			return nil, fmt.Errorf("nobody asks AWS for %q", words)
 		}
 	}
 }
@@ -150,8 +152,8 @@ func (h *home) savedAccess() (saved access) {
 	return saved
 }
 
-// isApplied makes a server that can be woken.
-func (h *home) isApplied(access access) {
+// learn gives this Mac what it takes to wake the server.
+func (h *home) learn(access access) {
 	h.Helper()
 	h.noError(h.saveAccess(h.Context(), access))
 }

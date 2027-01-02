@@ -16,8 +16,6 @@ import (
 	"github.com/dobosmarton/sleipnr/internal/mac/private"
 )
 
-const onlyOwnerFolder = 0o700
-
 // Memory is about the last sync.
 type Memory struct {
 	// FolderID is that of the folder on the server.
@@ -65,7 +63,7 @@ func (s Store) Recall() (Memory, error) {
 
 // Remember replaces the file in one step.
 func (s Store) Remember(memory Memory) error {
-	if err := os.MkdirAll(s.folder, onlyOwnerFolder); err != nil {
+	if err := os.MkdirAll(s.folder, private.FolderMode); err != nil {
 		return err
 	}
 	text, err := json.Marshal(memory, jsontext.WithIndent("  "), json.Deterministic(true))

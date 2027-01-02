@@ -60,6 +60,18 @@ func main() {
 	os.Exit(code)
 }
 
+// places are your folder on this Mac, and where this program is.
+type places struct{ home, self string }
+
+func findPlaces() (places, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return places{}, err
+	}
+	self, err := os.Executable()
+	return places{home, self}, err
+}
+
 func run(ctx context.Context, arguments []string, says, problems io.Writer) int {
 	err := errUse
 	switch {

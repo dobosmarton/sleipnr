@@ -15,8 +15,8 @@ import (
 
 const (
 	// The function itself may take 70 seconds, if the server is just going to sleep.
-	answerWithin = 80 * time.Second
-	longestWords = 4 << 10
+	answerWithin  = 80 * time.Second
+	longestAnswer = 4 << 10
 )
 
 // Only this address may get the secret, so it follows no other one.
@@ -41,7 +41,7 @@ func call(ctx context.Context, access access) (string, error) {
 		return "", fmt.Errorf("cannot reach the wake function: %s", withoutAddress(err, request.URL))
 	}
 	defer func() { _ = answer.Body.Close() }()
-	said, err := io.ReadAll(io.LimitReader(answer.Body, longestWords))
+	said, err := io.ReadAll(io.LimitReader(answer.Body, longestAnswer))
 	if err != nil {
 		return "", fmt.Errorf("the wake function broke off: %s", withoutAddress(err, request.URL))
 	}

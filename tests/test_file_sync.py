@@ -23,7 +23,7 @@ from lib.file_sync import (
 )
 from lib.go_programs import ROOT
 from lib.mac_program import MacProgramError
-from lib.server_config import Source
+from lib.server_config import Server, Source
 from lib.shared_folder import (
     MAX_BYTES_HERE,
     MAX_FILE_BYTES,
@@ -158,6 +158,16 @@ class TestBothLanguagesHaveTheSameRules:
             )
         }
         assert {name: found[name] for name in LIMITS} == LIMITS
+
+    def test_for_what_becomes_a_part_of_other_names(self) -> None:
+        """The name of the server, its region, and its projects."""
+        code = (ROOT / "internal/mac/config/config.go").read_text()
+        there = re.findall(r"regexp\.MustCompile\(`(.+)`\)", code)
+        here = json.dumps(Server.model_json_schema())
+        assert len(there) == 3
+        assert [
+            rule for rule in there if f'"pattern": {json.dumps(rule)}' not in here
+        ] == []
 
     @pytest.mark.parametrize(
         "place",

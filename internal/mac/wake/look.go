@@ -26,6 +26,9 @@ const (
 	Call Missing = "call"
 )
 
+// The function in AWS writes this into its log, with what it then did.
+const phoneCalled = "iPhone called."
+
 // MissingOnMac is about opening Rex on this Mac.
 func (w Waker) MissingOnMac(ctx context.Context) (Missing, error) {
 	access, _, err := w.findAccess(ctx)
@@ -64,6 +67,8 @@ func (w Waker) MissingOnPhone(ctx context.Context) (Missing, error) {
 	return Nothing, nil
 }
 
+func (w Waker) logGroup() string { return "/sleipnr/" + w.stack() }
+
 // MissingCall is about the automation on the iPhone. AWS keeps what the function says for 30 days.
 func (w Waker) MissingCall(ctx context.Context) (Missing, error) {
 	access, _, err := w.findAccess(ctx)
@@ -74,7 +79,7 @@ func (w Waker) MissingCall(ctx context.Context) (Missing, error) {
 		Events []any `json:"events"`
 	}
 	found, err := stacks.Read[log](w.aws.Ask(
-		ctx, "logs", "filter-log-events", "--log-group-name", "/sleipnr/"+w.stack(), "--filter-pattern", `"iPhone called."`,
+		ctx, "logs", "filter-log-events", "--log-group-name", w.logGroup(), "--filter-pattern", `"`+phoneCalled+`"`,
 	))
 	if err != nil || len(found.Events) == 0 {
 		return Call, err

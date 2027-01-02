@@ -51,11 +51,11 @@ func wakeUp(ctx context.Context, command string, arguments []string, says io.Wri
 	if !isOne || len(arguments) != 1 {
 		return errUse
 	}
-	mac, err := wake.This()
+	here, err := findPlaces()
 	if err != nil {
 		return err
 	}
-	waker, err := wake.For(config.FilesOf(arguments[0]), mac, says)
+	waker, err := wake.For(config.FilesOf(arguments[0]), wake.MacOf(here.home, here.self), says)
 	if err != nil {
 		return err
 	}

@@ -11,12 +11,8 @@ import (
 	"github.com/dobosmarton/sleipnr/internal/mac/progress"
 )
 
-const (
-	// A stack that could not be created. AWS has already deleted what was in it.
-	neverCreated = "ROLLBACK_COMPLETE"
-	// The reason in the first event of each try to change a stack.
-	startOfATry = "User Initiated"
-)
+// The reason in the first event of each try to change a stack.
+const startOfATry = "User Initiated"
 
 // All that the aws command says when AWS began to work on a stack and then failed.
 var noReason = regexp.MustCompile(`Waiter \w+ failed|Failed to create/update the stack`)

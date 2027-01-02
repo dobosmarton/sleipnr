@@ -12,6 +12,10 @@ from lib.progress import working
 
 # The name of the shortcut on the iPhone.
 SHORTCUT: Final = "Sleipnr Wake"
+# internal/mac/wake/shortcut.go says the same, and why.
+OLD_LIST: Final = (
+    "The first tap can still use an old list. Wait a minute and tap again."
+)
 
 # The first thing that waking still needs.
 type Missing = Literal[

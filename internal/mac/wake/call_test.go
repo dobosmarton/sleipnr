@@ -31,7 +31,7 @@ func TestTheServerIsWokenWithTheSecret(t *testing.T) {
 		_, _ = io.WriteString(w, "dev1 is waking up.")
 	})
 	h := newHome(t)
-	h.isApplied(access{"the-secret", address})
+	h.learn(access{"the-secret", address})
 	h.noError(h.Now(t.Context()))
 	if h.said.String() != "dev1 is waking up.\n" {
 		t.Errorf("it said %q", h.said)
@@ -82,9 +82,9 @@ func TestProblemsNameNeitherTheAddressNorTheSecret(t *testing.T) {
 
 func TestALongAnswerIsCutOff(t *testing.T) {
 	address := function(t, func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = io.WriteString(w, strings.Repeat("a", 10*longestWords))
+		_, _ = io.WriteString(w, strings.Repeat("a", 10*longestAnswer))
 	})
-	if said, err := call(t.Context(), access{"the-secret", address}); err != nil || len(said) != longestWords {
+	if said, err := call(t.Context(), access{"the-secret", address}); err != nil || len(said) != longestAnswer {
 		t.Errorf("got %d letters, %v", len(said), err)
 	}
 }

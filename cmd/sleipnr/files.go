@@ -7,7 +7,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 
 	"github.com/dobosmarton/sleipnr/internal/mac/background"
@@ -110,16 +109,12 @@ func (p project) inBackground() (programs background.Programs, program backgroun
 	if _, err := server.Sharing(p.name); err != nil {
 		return programs, program, err
 	}
-	home, err := os.UserHomeDir()
+	here, err := findPlaces()
 	if err != nil {
 		return programs, program, err
 	}
-	self, err := os.Executable()
-	if err != nil {
-		return programs, program, err
-	}
-	program, err = filesync.InBackground(p.files, p.name, self)
-	return background.Of(home), program, err
+	program, err = filesync.InBackground(p.files, p.name, here.self)
+	return background.Of(here.home), program, err
 }
 
 type question func(*filesync.Project, context.Context, *filesync.Connection) (filesync.Report, error)

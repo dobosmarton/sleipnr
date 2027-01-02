@@ -35,8 +35,7 @@ var shortcut []byte
 // Shortcuts are the programs of macOS for them.
 type Shortcuts struct{ Shortcuts, Open string }
 
-// OfMacOS are the real ones.
-var OfMacOS = Shortcuts{"/usr/bin/shortcuts", "/usr/bin/open"}
+var shortcutsOfMacOS = Shortcuts{"/usr/bin/shortcuts", "/usr/bin/open"}
 
 // has is about this Mac. iCloud then brings it to the iPhone.
 func (s Shortcuts) has(ctx context.Context) (bool, error) {

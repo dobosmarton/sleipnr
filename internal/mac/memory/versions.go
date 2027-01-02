@@ -25,7 +25,7 @@ func (s Store) oldVersions() string { return filepath.Join(s.folder, "old versio
 // Keep saves an older version, and says where. Everything from one sync is in the same folder.
 func (s Store) Keep(name string, contents []byte, started time.Time) (_ string, err error) {
 	folder := filepath.Join(s.oldVersions(), started.Format(moment))
-	if err := os.MkdirAll(folder, onlyOwnerFolder); err != nil {
+	if err := os.MkdirAll(folder, private.FolderMode); err != nil {
 		return "", err
 	}
 	root, err := os.OpenRoot(folder)
@@ -33,7 +33,7 @@ func (s Store) Keep(name string, contents []byte, started time.Time) (_ string, 
 		return "", err
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	if err := root.MkdirAll(path.Dir(name), onlyOwnerFolder); err != nil {
+	if err := root.MkdirAll(path.Dir(name), private.FolderMode); err != nil {
 		return "", err
 	}
 	file, err := root.OpenFile(name, private.New, private.Mode)

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/dobosmarton/sleipnr/infra/aws"
 )
 
 func (h *home) expectMissing(question func(context.Context) (Missing, error), expected Missing) {
@@ -27,7 +29,7 @@ func TestWhatIsMissingOnTheMacComesOneByOne(t *testing.T) {
 	h.noError(h.mac.Programs.Install(t.Context(), older))
 	h.expectMissing(h.MissingOnMac, Watcher)
 	// AWS has the hash of another secret now.
-	h.isApplied(access{"another", madeUpAddress})
+	h.learn(access{"another", madeUpAddress})
 	h.expectMissing(h.MissingOnMac, NewestFunction)
 }
 
@@ -35,7 +37,7 @@ func TestWhatIsMissingOnTheIPhoneComesOneByOne(t *testing.T) {
 	h := newHome(t)
 	h.expectMissing(h.MissingOnPhone, Function)
 	h.expectMissing(h.MissingCall, Function)
-	h.isApplied(access{"old", madeUpAddress})
+	h.learn(access{"old", madeUpAddress})
 	h.expectMissing(h.MissingOnPhone, PhoneEntry)
 	h.noError(h.mac.PhoneList.save("dev1", h.savedAccess()))
 	h.write("added", "Sleipnr Wake (old)\n")
@@ -46,8 +48,20 @@ func TestWhatIsMissingOnTheIPhoneComesOneByOne(t *testing.T) {
 	h.calls = `[{"message": "iPhone called. dev1 was stopped."}]`
 	h.expectMissing(h.MissingCall, Nothing)
 	// The list still has the old secret.
-	h.isApplied(access{"new", madeUpAddress})
+	h.learn(access{"new", madeUpAddress})
 	h.expectMissing(h.MissingOnPhone, PhoneEntry)
+}
+
+// With other words there, no call would ever be found.
+func TestCallsAreWhereTheFunctionWritesThem(t *testing.T) {
+	group := strings.Replace(newHome(t).logGroup(), "dev1", "${Name}", 1)
+	if !strings.Contains(aws.WakeTemplate, `LogGroupName: !Sub "`+group+`"`) {
+		t.Errorf("the template has no log called %s", group)
+	}
+	words := strings.Replace(phoneCalled, "iPhone", "{caller}", 1)
+	if !strings.Contains(aws.WakeFunction, `print(f"`+words) {
+		t.Errorf("the function never writes %s", words)
+	}
 }
 
 func TestALockedKeychainIsNotAMissingFunction(t *testing.T) {

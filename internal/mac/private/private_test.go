@@ -30,9 +30,16 @@ func TestNobodyElseCanReadIt(t *testing.T) {
 	}
 }
 
-func TestAFolderInItsPlaceIsAProblem(t *testing.T) {
+func TestAFailureLeavesNoSecretBehind(t *testing.T) {
 	folder := t.TempDir()
-	if err := Replace(folder, []byte("secret")); err == nil {
+	path := filepath.Join(folder, "list.json")
+	if err := os.Mkdir(path, 0o700); err != nil { // a folder can't be replaced
+		t.Fatal(err)
+	}
+	if err := Replace(path, []byte("secret")); err == nil {
 		t.Error("it replaced a folder")
+	}
+	if left, err := os.ReadDir(folder); err != nil || len(left) != 1 {
+		t.Errorf("got %v, %v", left, err)
 	}
 }

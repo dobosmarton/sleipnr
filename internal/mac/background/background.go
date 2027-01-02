@@ -19,10 +19,12 @@ import (
 	"time"
 
 	"github.com/dobosmarton/sleipnr/internal/mac/plist"
+	"github.com/dobosmarton/sleipnr/internal/mac/private"
 )
 
 const (
-	tries = 10
+	// macOS kills a program that doesn't end by itself, but not at once.
+	tries = 30
 	// macOS only starts one from this folder that nobody else can write to.
 	readable = 0o644
 )
@@ -96,14 +98,20 @@ func (p Programs) Look(ctx context.Context, program Program) (State, error) {
 	if err != nil {
 		return "", err
 	}
-	if bytes.Equal(installed, wanted) && p.isStarted(ctx, program.Label) {
+	isStarted, err := p.isStarted(ctx, program.Label)
+	if err != nil {
+		return "", err
+	}
+	if isStarted && bytes.Equal(installed, wanted) {
 		return Running, nil
 	}
 	return Outdated, nil
 }
 
-func (p Programs) isStarted(ctx context.Context, label string) bool {
-	return p.launchctl(ctx, "print", domain()+"/"+label) == nil
+// isStarted is an error after Ctrl-C, because macOS was not asked then.
+func (p Programs) isStarted(ctx context.Context, label string) (bool, error) {
+	problem := p.launchctl(ctx, "print", domain()+"/"+label)
+	return problem == nil, context.Cause(ctx)
 }
 
 // Install starts it now and with each start of this Mac. An older one with this label ends.
@@ -118,7 +126,7 @@ func (p Programs) Install(ctx context.Context, program Program) error {
 	if err := p.Remove(ctx, program.Label); err != nil {
 		return err
 	}
-	if err := os.MkdirAll(p.Folder, 0o700); err != nil {
+	if err := os.MkdirAll(p.Folder, private.FolderMode); err != nil {
 		return err
 	}
 	if err := os.WriteFile(p.file(program.Label), text, readable); err != nil { //nolint:gosec // it has no secret
@@ -142,27 +150,47 @@ func (p Programs) settingsOf(ctx context.Context, program Program) ([]byte, erro
 }
 
 func (p Programs) start(ctx context.Context, label string) error {
+	err := soon(ctx, func() (bool, error) {
+		return p.launchctl(ctx, "bootstrap", domain(), p.file(label)) == nil, nil
+	})
+	if err != nil {
+		return fmt.Errorf("macOS did not start %s: %w", label, err)
+	}
+	return nil
+}
+
+// Remove ends it for good. There may be none. The file stays until the program has ended: without it,
+// nobody would know that there is one.
+func (p Programs) Remove(ctx context.Context, label string) error {
+	// This fails also if there is none, so what counts is whether it still runs afterwards.
+	_ = p.launchctl(ctx, "bootout", domain()+"/"+label)
+	err := soon(ctx, func() (bool, error) {
+		isStarted, err := p.isStarted(ctx, label)
+		return !isStarted, err
+	})
+	if err != nil {
+		return fmt.Errorf("macOS did not end %s: %w", label, err)
+	}
+	err = os.Remove(p.file(label))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return err
+}
+
+// soon tries it again each second, because macOS needs a moment to let go of a program.
+func soon(ctx context.Context, try func() (isDone bool, err error)) error {
 	for range tries {
-		if p.launchctl(ctx, "bootstrap", domain(), p.file(label)) == nil {
-			return nil
+		if isDone, err := try(); err != nil || isDone {
+			return err
 		}
-		select { // macOS needs a moment to let go of the old one
+		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
 		case <-time.After(time.Second):
 		}
 	}
-	return fmt.Errorf("macOS did not start %s", label)
-}
-
-// Remove ends it for good. There may be none.
-func (p Programs) Remove(ctx context.Context, label string) error {
-	_ = p.launchctl(ctx, "bootout", domain()+"/"+label) // an error if it doesn't run
-	err := os.Remove(p.file(label))
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	return err
+	return fmt.Errorf("gave up after %d seconds", tries)
 }
 
 func (p Programs) file(label string) string { return filepath.Join(p.Folder, label+".plist") }

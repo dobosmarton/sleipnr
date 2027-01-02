@@ -12,7 +12,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 
 	"github.com/dobosmarton/sleipnr/infra/aws"
@@ -44,14 +43,9 @@ type Mac struct {
 	Self string
 }
 
-// This is the real one.
-func This() (Mac, error) {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return Mac{}, err
-	}
-	self, err := os.Executable()
-	return Mac{keychain.OfMacOS, background.Of(home), PhoneListOf(home), OfMacOS, stacks.SignedIn, self}, err
+// MacOf is the real one. Home is your folder, and self this program.
+func MacOf(home, self string) Mac {
+	return Mac{keychain.OfMacOS, background.Of(home), phoneListOf(home), shortcutsOfMacOS, stacks.SignedIn, self}
 }
 
 // Waker is for one server.

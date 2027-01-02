@@ -13,11 +13,16 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 )
 
 var program = Program{"sleipnr.test", []string{"/bin/echo", "a & b"}, "test.log", map[string]string{"PATH": "/bin", "CODE": "1"}}
 
-// fake never asks macOS to start anything. This script hears it instead.
+// What macOS says about one program that starts and ends at once.
+const obedient = `case $1 in bootstrap) touch started ;; bootout) rm started ;; print) [ -f started ] ;; esac`
+
+// fake never asks macOS to start anything. This script hears it instead, in a folder of its own.
 func fake(t *testing.T, script string) (_ Programs, asked func() []string) {
 	t.Helper()
 	if runtime.GOOS != "darwin" {
@@ -27,7 +32,7 @@ func fake(t *testing.T, script string) (_ Programs, asked func() []string) {
 	programs := Of(home)
 	programs.Launchctl = filepath.Join(home, "launchctl")
 	heard := filepath.Join(home, "heard")
-	if err := os.WriteFile(programs.Launchctl, []byte("#!/bin/sh\necho \"$*\" >> '"+heard+"'\n"+script), 0o700); err != nil {
+	if err := os.WriteFile(programs.Launchctl, []byte("#!/bin/sh\ncd '"+home+"'\necho \"$*\" >> heard\n"+script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	return programs, func() []string {
@@ -40,7 +45,7 @@ func fake(t *testing.T, script string) (_ Programs, asked func() []string) {
 }
 
 func TestItStartsWithTheMacAndAgainAfterItEnds(t *testing.T) {
-	programs, asked := fake(t, "")
+	programs, asked := fake(t, obedient)
 	if err := programs.Install(t.Context(), program); err != nil {
 		t.Fatal(err)
 	}
@@ -57,17 +62,28 @@ func TestItStartsWithTheMacAndAgainAfterItEnds(t *testing.T) {
 		got.Problems != filepath.Join(programs.Logs, "test.log") || !maps.Equal(got.Environment, program.Environment) {
 		t.Errorf("got %+v", got)
 	}
-	expected := []string{"bootout " + domain() + "/sleipnr.test", "bootstrap " + domain() + " " + file}
+	name := domain() + "/sleipnr.test"
+	expected := []string{"bootout " + name, "print " + name, "bootstrap " + domain() + " " + file}
 	if heard := asked(); !slices.Equal(heard, expected) {
 		t.Errorf("macOS heard %q", heard)
 	}
 }
 
 func TestMacOSGetsAMomentToLetGoOfTheOldOne(t *testing.T) {
-	programs, asked := fake(t, `[ "$(grep -c bootstrap "$(dirname "$0")/heard")" -gt 1 ]`)
-	if err := programs.Install(t.Context(), program); err != nil || len(asked()) != 3 {
+	programs, asked := fake(t, `[ "$1" = bootstrap ] && [ "$(grep -c bootstrap heard)" -gt 1 ]`)
+	if err := programs.Install(t.Context(), program); err != nil || len(asked()) != 4 {
 		t.Errorf("got %v after %q", err, asked())
 	}
+}
+
+func TestItDoesNotWaitForever(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started := time.Now()
+		err := soon(t.Context(), func() (bool, error) { return false, nil })
+		if err == nil || time.Since(started) != tries*time.Second {
+			t.Errorf("got %v after %s", err, time.Since(started))
+		}
+	})
 }
 
 func TestOneThatDoesNotStartKeepsNobodyWaiting(t *testing.T) {
@@ -81,7 +97,7 @@ func TestOneThatDoesNotStartKeepsNobodyWaiting(t *testing.T) {
 }
 
 func TestOnlyOneThatRunsWithTheseSettingsNeedsNothing(t *testing.T) {
-	programs, _ := fake(t, `[ "$1" != print ] || [ ! -f "$(dirname "$0")/ended" ]`)
+	programs, _ := fake(t, obedient)
 	expect := func(what string, program Program, expected State) {
 		t.Helper()
 		if state, err := programs.Look(t.Context(), program); err != nil || state != expected {
@@ -96,7 +112,7 @@ func TestOnlyOneThatRunsWithTheseSettingsNeedsNothing(t *testing.T) {
 	other := program
 	other.Environment = map[string]string{"PATH": "/bin", "CODE": "2"}
 	expect("other code", other, Outdated)
-	if err := os.WriteFile(filepath.Join(filepath.Dir(programs.Launchctl), "ended"), nil, 0o600); err != nil {
+	if err := os.Remove(filepath.Join(filepath.Dir(programs.Launchctl), "started")); err != nil {
 		t.Fatal(err)
 	}
 	expect("it ended", program, Outdated)
@@ -133,7 +149,7 @@ func TestTheCodeOfAProgramChangesWithIt(t *testing.T) {
 }
 
 func TestRemovingLeavesNothing(t *testing.T) {
-	programs, _ := fake(t, "")
+	programs, _ := fake(t, obedient)
 	if err := programs.Install(t.Context(), program); err != nil {
 		t.Fatal(err)
 	}
@@ -144,5 +160,26 @@ func TestRemovingLeavesNothing(t *testing.T) {
 		if left, err := os.ReadDir(programs.Folder); err != nil || len(left) != 0 {
 			t.Errorf("got %v, %v", left, err)
 		}
+	}
+}
+
+// Without its file, nobody would know that it still runs.
+func TestOneThatStillRunsKeepsItsFile(t *testing.T) {
+	enough := errors.New("enough")
+	for name, waits := range map[string]time.Duration{"stopped before macOS was asked": 0, "macOS does not end it": 300 * time.Millisecond} {
+		t.Run(name, func(t *testing.T) {
+			programs, _ := fake(t, `[ "$1" != bootout ] || [ ! -f started ] || exit 5; `+obedient)
+			if err := programs.Install(t.Context(), program); err != nil {
+				t.Fatal(err)
+			}
+			ctx, stop := context.WithTimeoutCause(t.Context(), waits, enough)
+			defer stop()
+			if err := programs.Remove(ctx, program.Label); !errors.Is(err, enough) {
+				t.Errorf("got %v", err)
+			}
+			if left, err := os.ReadDir(programs.Folder); err != nil || len(left) != 1 {
+				t.Errorf("got %v, %v", left, err)
+			}
+		})
 	}
 }

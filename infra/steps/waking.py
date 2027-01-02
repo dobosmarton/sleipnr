@@ -7,7 +7,7 @@ from typing import Final
 from lib import wake_service
 from lib.common import wait_until
 from lib.step import NotYetError, Step, WaitingError
-from lib.wake_service import SHORTCUT, Missing
+from lib.wake_service import OLD_LIST, SHORTCUT, Missing
 
 from steps.context import Context
 
@@ -80,8 +80,7 @@ def explain_automation(context: Context) -> None:
         "Once per server:\n"
         f"  5. In the library, tap {SHORTCUT} and choose Always Allow. That question "
         "shows the secrets of your servers, so never share a picture of it.\n"
-        "  6. If it doesn't ask: the first tap can still use an old list. Wait a minute "
-        "and tap again."
+        f"  6. Didn't it ask? {OLD_LIST}"
     )
     wait_until(
         "a call from your iPhone",

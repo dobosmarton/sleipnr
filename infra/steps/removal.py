@@ -110,13 +110,13 @@ def close_network(context: Context) -> None:
     apply_plan(api, make_plan(api, closed_policy(context.files.tailnet())))
 
 
-def is_syncing(context: Context) -> bool:
+def has_background_syncs(context: Context) -> bool:
     files = context.files
     states = (file_sync.background(files, one) for one in files.server().projects)
     return any(state != "absent" for state in states)
 
 
-def stop_syncing(context: Context) -> None:
+def remove_background_syncs(context: Context) -> None:
     for project in context.files.server().projects:
         file_sync.stop_background(context.files, project)
 
@@ -168,8 +168,8 @@ def on_your_devices(context: Context) -> list[Item]:
         ),
         Item(
             "the background programs that sync your shared files. The files stay here",
-            partial(is_syncing, context),
-            partial(stop_syncing, context),
+            partial(has_background_syncs, context),
+            partial(remove_background_syncs, context),
         ),
         Item(
             f"{files.name} in Rex on this Mac",

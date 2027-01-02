@@ -20,8 +20,8 @@ const listName = "sleipnr-servers.json"
 // it has about a server can only start that one.
 type PhoneList string
 
-// PhoneListOf is the folder that the Shortcuts app has in iCloud. Home is yours on this Mac.
-func PhoneListOf(home string) PhoneList {
+// phoneListOf is the folder that the Shortcuts app has in iCloud.
+func phoneListOf(home string) PhoneList {
 	return PhoneList(filepath.Join(home, "Library/Mobile Documents/iCloud~is~workflow~my~workflows/Documents"))
 }
 

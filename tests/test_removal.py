@@ -257,11 +257,11 @@ def test_each_project_s_sync_ends_also_if_it_shares_nothing_now(
     monkeypatch.setattr(
         file_sync, "stop_background", lambda _files, name: stopped.append(name)
     )
-    assert removal.is_syncing(context)
-    removal.stop_syncing(context)
+    assert removal.has_background_syncs(context)
+    removal.remove_background_syncs(context)
     assert stopped == ["p1", "p2"]
     states["p2"] = "absent"
-    assert not removal.is_syncing(context)
+    assert not removal.has_background_syncs(context)
 
 
 def test_the_server_goes_before_the_role_that_can_delete_it(context: Context) -> None:

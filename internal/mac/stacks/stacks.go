@@ -15,6 +15,15 @@ import (
 	"time"
 )
 
+// How AWS says what became of a stack.
+const (
+	// It could not be created, and AWS has already deleted what was in it.
+	neverCreated = "ROLLBACK_COMPLETE"
+	// A plan that was interrupted leaves a stack behind that holds nothing but a draft.
+	onlyADraft  = "REVIEW_IN_PROGRESS"
+	noSuchStack = "does not exist"
+)
+
 // Ask runs the aws command with these words, and has what it answers.
 type Ask func(ctx context.Context, words ...string) ([]byte, error)
 
@@ -172,7 +181,7 @@ func (a Account) find(ctx context.Context, name string) (_ Stack, isThere bool, 
 		Stacks []Stack `json:"Stacks"`
 	}
 	found, err := Read[stacks](a.Ask(ctx, "cloudformation", "describe-stacks", "--stack-name", name))
-	if err != nil && strings.Contains(err.Error(), "does not exist") {
+	if err != nil && strings.Contains(err.Error(), noSuchStack) {
 		return Stack{}, false, nil
 	}
 	if err != nil {
@@ -181,8 +190,7 @@ func (a Account) find(ctx context.Context, name string) (_ Stack, isThere bool, 
 	if len(found.Stacks) != 1 {
 		return Stack{}, false, fmt.Errorf("AWS has %d stacks called %s", len(found.Stacks), name)
 	}
-	// A plan that was interrupted leaves a stack behind that holds nothing but a draft.
-	return found.Stacks[0], found.Stacks[0].Status != "REVIEW_IN_PROGRESS", nil
+	return found.Stacks[0], found.Stacks[0].Status != onlyADraft, nil
 }
 
 // Output is what the template says about what it made.
