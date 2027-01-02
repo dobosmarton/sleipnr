@@ -35,13 +35,6 @@ def _add(item: str, secret: str) -> bool:
     return done.returncode == 0
 
 
-def save_item(service: str, account: str, secret: str) -> None:
-    added = _add(f"-s {service} -a {account}", secret)
-    saved = read_item(service, "-a", account, "-w")
-    if not added or saved is None or saved.rstrip("\n") != secret:
-        raise KeychainError(f"The Keychain did not save {service} for {account}.")
-
-
 def save_guarded_item(service: str, account: str, secret: str) -> None:
     """macOS asks you before any program can read this one, this script included."""
     delete_item(service)
@@ -50,10 +43,10 @@ def save_guarded_item(service: str, account: str, secret: str) -> None:
         raise KeychainError(f"The Keychain did not save {service}.")
 
 
-def delete_item(service: str, *options: str) -> None:
+def delete_item(service: str) -> None:
     """Without an error if there is no such item."""
     subprocess.run(
-        [SECURITY, "delete-generic-password", "-s", service, *options],
+        [SECURITY, "delete-generic-password", "-s", service],
         capture_output=True,
         check=False,
     )

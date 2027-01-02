@@ -6,14 +6,12 @@ from pathlib import Path
 
 import pytest
 from fakes import CLIENT, DEV1, FakeDisks, FakeScreen, config_with
-from lib import phone_list, rex, servers
+from lib import file_sync, rex, servers, wake_service
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
 from lib.devices import DeviceError
 from lib.disk_copies import DiskCopy
 from lib.keychain import KeychainError
-from lib.launch_agent import LaunchAgent
-from lib.phone_list import PhoneList
 from lib.tailscale_api import KeyRefusedError, NotAllowedError
 from steps import cloud, removal
 from steps.context import Context
@@ -115,8 +113,10 @@ def test_the_key_is_asked_for_before_anything_is_deleted(
     monkeypatch.setattr(removal, "has_other_servers", lambda _context: False)
     monkeypatch.setattr(removal, "delete_stack", lambda *all_: deleted.append(all_))
     monkeypatch.setattr(servers, "delete", lambda *all_: deleted.append(all_))
-    monkeypatch.setattr(LaunchAgent, "remove", deleted.append)
-    monkeypatch.setattr(phone_list, "read", PhoneList)
+    monkeypatch.setattr(file_sync, "background", lambda *_all: "running")
+    monkeypatch.setattr(file_sync, "stop_background", lambda *a: deleted.append(a))
+    monkeypatch.setattr(wake_service, "remains", lambda _files: True)
+    monkeypatch.setattr(wake_service, "remove", deleted.append)
     screen.answers = ["dev1"]
     with pytest.raises(KeychainError):
         removal.remove_everything(context)
@@ -246,8 +246,27 @@ def test_the_roles_stay_while_another_server_needs_them(
     assert removal.has_other_servers(context) is found
 
 
+def test_each_project_s_sync_ends_also_if_it_shares_nothing_now(
+    context: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    two = context.server().model_copy(update={"projects": ["p1", "p2"]})
+    context.files.save_server(two)
+    states = {"p1": "absent", "p2": "outdated"}
+    stopped: list[str] = []
+    monkeypatch.setattr(file_sync, "background", lambda _files, name: states[name])
+    monkeypatch.setattr(
+        file_sync, "stop_background", lambda _files, name: stopped.append(name)
+    )
+    assert removal.is_syncing(context)
+    removal.stop_syncing(context)
+    assert stopped == ["p1", "p2"]
+    states["p2"] = "absent"
+    assert not removal.is_syncing(context)
+
+
 def test_the_server_goes_before_the_role_that_can_delete_it(context: Context) -> None:
     order = [item.what for item in removal.items(context, None)]
+    assert order[0].startswith("what wakes the server")
     server = next(i for i, what in enumerate(order) if what.startswith("THE SERVER"))
     roles = order.index("the two roles in AWS")
     assert server < roles < len(order) - 1

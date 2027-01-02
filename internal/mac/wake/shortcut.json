@@ -1,0 +1,209 @@
+{
+  "WFWorkflowActions": [
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.documentpicker.open",
+      "WFWorkflowActionParameters": {
+        "UUID": "C40C55E5-8C20-422C-8A41-9ED7B3A65F93",
+        "WFFileErrorIfNotFound": false,
+        "WFGetFilePath": "sleipnr-servers.json",
+        "WFShowFilePicker": false
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
+      "WFWorkflowActionParameters": {
+        "GroupingIdentifier": "CC0E33D9-01A2-48A2-9EB6-1C5353B668CA",
+        "WFCondition": 101,
+        "WFControlFlowMode": 0,
+        "WFInput": {
+          "Type": "Variable",
+          "Variable": {
+            "Value": {
+              "OutputName": "File",
+              "OutputUUID": "C40C55E5-8C20-422C-8A41-9ED7B3A65F93",
+              "Type": "ActionOutput"
+            },
+            "WFSerializationType": "WFTextTokenAttachment"
+          }
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.exit",
+      "WFWorkflowActionParameters": {}
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.conditional",
+      "WFWorkflowActionParameters": {
+        "GroupingIdentifier": "CC0E33D9-01A2-48A2-9EB6-1C5353B668CA",
+        "WFControlFlowMode": 2
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.detect.dictionary",
+      "WFWorkflowActionParameters": {
+        "UUID": "54FA49CA-7FED-4D52-A5D6-065B74E17C44",
+        "WFInput": {
+          "Value": {
+            "OutputName": "File",
+            "OutputUUID": "C40C55E5-8C20-422C-8A41-9ED7B3A65F93",
+            "Type": "ActionOutput"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
+      "WFWorkflowActionParameters": {
+        "UUID": "98D17D36-CE69-41BC-BEC4-BAFC4BF8139F",
+        "WFDictionaryKey": "servers",
+        "WFGetDictionaryValueType": "Value",
+        "WFInput": {
+          "Value": {
+            "OutputName": "Dictionary",
+            "OutputUUID": "54FA49CA-7FED-4D52-A5D6-065B74E17C44",
+            "Type": "ActionOutput"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.repeat.each",
+      "WFWorkflowActionParameters": {
+        "GroupingIdentifier": "F220167B-9D94-4A5B-B8CD-1BAE2EC1D463",
+        "WFControlFlowMode": 0,
+        "WFInput": {
+          "Value": {
+            "OutputName": "Dictionary Value",
+            "OutputUUID": "98D17D36-CE69-41BC-BEC4-BAFC4BF8139F",
+            "Type": "ActionOutput"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
+      "WFWorkflowActionParameters": {
+        "UUID": "43B771E1-A54E-4625-B083-D99A25BE1079",
+        "WFDictionaryKey": "address",
+        "WFGetDictionaryValueType": "Value",
+        "WFInput": {
+          "Value": {
+            "Type": "Variable",
+            "VariableName": "Repeat Item"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.getvalueforkey",
+      "WFWorkflowActionParameters": {
+        "UUID": "AA564427-BE60-4FBE-A140-BD8AD79623C2",
+        "WFDictionaryKey": "secret",
+        "WFGetDictionaryValueType": "Value",
+        "WFInput": {
+          "Value": {
+            "Type": "Variable",
+            "VariableName": "Repeat Item"
+          },
+          "WFSerializationType": "WFTextTokenAttachment"
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.downloadurl",
+      "WFWorkflowActionParameters": {
+        "Advanced": true,
+        "ShowHeaders": false,
+        "UUID": "A35C4EFB-3724-4216-85FE-1BA7E5651840",
+        "WFHTTPBodyType": "JSON",
+        "WFHTTPMethod": "POST",
+        "WFJSONValues": {
+          "Value": {
+            "WFDictionaryFieldValueItems": [
+              {
+                "WFItemType": 0,
+                "WFKey": {
+                  "Value": {
+                    "string": "secret"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                },
+                "WFValue": {
+                  "Value": {
+                    "attachmentsByRange": {
+                      "{0, 1}": {
+                        "OutputName": "Dictionary Value",
+                        "OutputUUID": "AA564427-BE60-4FBE-A140-BD8AD79623C2",
+                        "Type": "ActionOutput"
+                      }
+                    },
+                    "string": "\ufffc"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                }
+              },
+              {
+                "WFItemType": 0,
+                "WFKey": {
+                  "Value": {
+                    "string": "from"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                },
+                "WFValue": {
+                  "Value": {
+                    "string": "iPhone"
+                  },
+                  "WFSerializationType": "WFTextTokenString"
+                }
+              }
+            ]
+          },
+          "WFSerializationType": "WFDictionaryFieldValue"
+        },
+        "WFURL": {
+          "Value": {
+            "attachmentsByRange": {
+              "{0, 1}": {
+                "OutputName": "Dictionary Value",
+                "OutputUUID": "43B771E1-A54E-4625-B083-D99A25BE1079",
+                "Type": "ActionOutput"
+              }
+            },
+            "string": "\ufffc"
+          },
+          "WFSerializationType": "WFTextTokenString"
+        }
+      }
+    },
+    {
+      "WFWorkflowActionIdentifier": "is.workflow.actions.repeat.each",
+      "WFWorkflowActionParameters": {
+        "GroupingIdentifier": "F220167B-9D94-4A5B-B8CD-1BAE2EC1D463",
+        "UUID": "3C912874-002C-4768-9D64-062AE838F970",
+        "WFControlFlowMode": 2
+      }
+    }
+  ],
+  "WFWorkflowClientVersion": "2700.0.4",
+  "WFWorkflowHasOutputFallback": false,
+  "WFWorkflowHasShortcutInputVariables": false,
+  "WFWorkflowIcon": {
+    "WFWorkflowIconGlyphNumber": 59511,
+    "WFWorkflowIconStartColor": 463140863
+  },
+  "WFWorkflowImportQuestions": [],
+  "WFWorkflowInputContentItemClasses": [
+    "WFStringContentItem"
+  ],
+  "WFWorkflowMinimumClientVersion": 900,
+  "WFWorkflowMinimumClientVersionString": "900",
+  "WFWorkflowName": "Sleipnr Wake",
+  "WFWorkflowOutputContentItemClasses": [],
+  "WFWorkflowTypes": []
+}

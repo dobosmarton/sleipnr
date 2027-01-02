@@ -12,17 +12,17 @@ from pathlib import Path
 from typing import Final
 
 import pytest
-from fakes import DEV1
+from fakes import DEV1, script
 from lib.common import ConfigError
 from lib.config_files import ConfigFiles
 from lib.file_sync import (
-    SyncError,
     allow_full_keys,
     compare_now,
     start_over,
     sync_now,
 )
-from lib.go_programs import MAC_PROGRAM
+from lib.go_programs import ROOT
+from lib.mac_program import MacProgramError
 from lib.server_config import Source
 from lib.shared_folder import (
     MAX_BYTES_HERE,
@@ -64,11 +64,6 @@ def write(path: Path, text: str) -> None:
     """As if it was written a while ago. What is newer waits."""
     path.write_text(text)
     os.utime(path, (LONG_AGO, LONG_AGO))
-
-
-def script(path: Path, text: str) -> None:
-    path.write_text(f"#!/bin/sh\n{text}\n")
-    path.chmod(0o755)
 
 
 def use_tailscale(folder: Path, *, online: bool) -> None:
@@ -115,14 +110,14 @@ def test_afterwards_both_sides_are_the_same(pair: Pair) -> None:
 def test_news_arrive_also_if_another_folder_has_a_problem(pair: Pair) -> None:
     pair.share(pair.source, Source(place="/other", private_files=[".env"]))
     write(pair.server / "list", "\x7fELF")
-    with pytest.raises(SyncError, match=r"^other isn't on the server yet$"):
+    with pytest.raises(MacProgramError, match=r"^other isn't on the server yet$"):
         pair.sync()
     assert pair.told == ["app: list stays on the server, because it is a program."]
 
 
 def test_a_sleeping_server_is_a_problem_to_read(pair: Pair, tmp_path: Path) -> None:
     use_tailscale(tmp_path / "bin", online=False)
-    with pytest.raises(SyncError, match="dev1 is paused or offline"):
+    with pytest.raises(MacProgramError, match="dev1 is paused or offline"):
         pair.sync()
 
 
@@ -152,7 +147,9 @@ class TestBothLanguagesHaveTheSameRules:
 
     def test_for_sizes(self) -> None:
         code = "\n".join(
-            file.read_text() for file in MAC_PROGRAM.sources() if file.suffix == ".go"
+            file.read_text()
+            for part in ("mac/filesync", "sharing")
+            for file in (ROOT / "internal" / part).glob("*.go")
         )
         found = {
             name: int(number) << int(shift or 0)
@@ -216,7 +213,7 @@ def is_valid_there(pair: Pair) -> bool:
     shutil.rmtree(pair.files.shared_folder, ignore_errors=True)
     try:
         start_over(pair.files, "p1")
-    except SyncError as problem:
+    except MacProgramError as problem:
         assert "is not valid" in str(problem)
         return False
     return True

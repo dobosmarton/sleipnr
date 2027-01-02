@@ -7,6 +7,8 @@ import (
 	"path"
 	"path/filepath"
 	"time"
+
+	"github.com/dobosmarton/sleipnr/internal/mac/private"
 )
 
 const (
@@ -34,11 +36,11 @@ func (s Store) Keep(name string, contents []byte, started time.Time) (_ string, 
 	if err := root.MkdirAll(path.Dir(name), onlyOwnerFolder); err != nil {
 		return "", err
 	}
-	file, err := root.OpenFile(name, newFile, onlyOwner)
+	file, err := root.OpenFile(name, private.New, private.Mode)
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(folder, name), fill(file, contents)
+	return filepath.Join(folder, name), private.Fill(file, contents)
 }
 
 // SizeOnDisk is what a file of this size takes up. An agent could otherwise fill the disk with

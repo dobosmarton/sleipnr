@@ -8,14 +8,18 @@ from lib.common import InfraError, wait_until
 from lib.devices import online_server, read_tailnet
 from lib.door_test import possible_misuse
 from lib.facts import Facts
-from lib.file_sync import compare_now, sync_now
-from lib.launch_agent import LaunchAgent
+from lib.file_sync import (
+    background,
+    compare_now,
+    start_background,
+    stop_background,
+    sync_now,
+)
 from lib.progress import working
 from lib.screen import insist
 from lib.server_config import Server
 from lib.shared_list import shared_list
 from lib.step import NotYetError, Step, below_each_other
-from lib.sync_agent import start_syncing, sync_agent
 
 from steps.context import Context
 from steps.network import trust_only
@@ -29,7 +33,11 @@ SETTLES_WITHIN_MINUTES: Final = 5
 def check_files(context: Context) -> str:
     server, facts = context.server(), context.facts()
     projects = server.sharing_projects
-    stale = [agent for agent in agents_to_remove(context) if agent.file.exists()]
+    stale = [
+        project
+        for project in projects_without_files(server)
+        if background(context.files, project) != "absent"
+    ]
     tested = {*context.tailnet().tested_file_accounts}
     if stale or projects_with_older_list(facts, server) or not tested <= {*projects}:
         raise NotYetError("The server doesn't know your newest choice yet.")
@@ -39,7 +47,7 @@ def check_files(context: Context) -> str:
         raise NotYetError("Tailscale on the server still allows more than it should.")
     if {*projects} != tested:
         raise NotYetError("This Mac may not exchange files in the background yet.")
-    if not all(agent_of(context, project).is_installed() for project in projects):
+    if any(background(context.files, project) != "running" for project in projects):
         raise NotYetError("The newest program for this isn't running on this Mac.")
     return below_each_other(compared(context, project) for project in projects)
 
@@ -61,18 +69,10 @@ def projects_with_older_list(facts: Facts, server: Server) -> list[str]:
     ]
 
 
-def agent_of(context: Context, project: str) -> LaunchAgent:
-    return sync_agent(context.server(), project, context.files.server_path)
-
-
-def agents_to_remove(context: Context) -> list[LaunchAgent]:
-    """Of projects that share nothing any more."""
-    server = context.server()
-    return [
-        agent_of(context, project)
-        for project in server.projects
-        if project not in server.sharing_projects
-    ]
+def projects_without_files(server: Server) -> list[str]:
+    """They share nothing, or nothing any more."""
+    sharing = server.sharing_projects
+    return [project for project in server.projects if project not in sharing]
 
 
 # --- Doing ---
@@ -82,8 +82,8 @@ def share_files(context: Context) -> None:
     server, facts = context.server(), context.facts()
     for project in projects_with_older_list(facts, server):
         servers.share(server, project)
-    for agent in agents_to_remove(context):
-        agent.remove()
+    for project in projects_without_files(server):
+        stop_background(context.files, project)
     tested = context.tailnet().tested_file_accounts
     trust_only(context, [one for one in tested if one in server.sharing_projects])
     if not server.sharing_projects:
@@ -97,7 +97,7 @@ def share_files(context: Context) -> None:
         if project not in context.tailnet().tested_file_accounts:
             test_file_account(context, project)
         sync_all(context, project)
-        start_syncing(agent_of(context, project))
+        start_background(context.files, project)
 
 
 def test_file_account(context: Context, project: str) -> None:

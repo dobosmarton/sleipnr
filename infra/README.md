@@ -184,7 +184,7 @@ Opening Rex just to read an old conversation also wakes the server.
 
 **Run something at fixed times:** use systemd timers in the project's account (`systemctl --user`). Projects can't use cron, because it runs programs outside the project's network.
 
-**If you lose the iPhone:** remove it from your Apple account and from the tailnet. Then run `uv run infra/wake.py renew private/dev1.json`. The old secret stops working at once, the Mac uses the new one by itself, and iCloud brings it to your next iPhone. There, `./sleipnr setup` doesn't notice that the automation is missing, so create it as before: Shortcuts, **Automation**, **App**, Rex, **Is Opened**, **Run Immediately**, **Sleipnr Wake**.
+**If you lose the iPhone:** remove it from your Apple account and from the tailnet. Then run `go run ./cmd/sleipnr wake renew private/dev1.json`. The old secret stops working at once, the Mac uses the new one by itself, and iCloud brings it to your next iPhone. There, `./sleipnr setup` doesn't notice that the automation is missing, so create it as before: Shortcuts, **Automation**, **App**, Rex, **Is Opened**, **Run Immediately**, **Sleipnr Wake**.
 
 ## Go back to an earlier day
 
@@ -235,7 +235,7 @@ The AWS account and the tailnet stay. The config files move to a backup folder i
 
 ## Single commands
 
-The wizard uses the same code as these commands. They are for daily changes, and for finding out why something doesn't work. Start each with `uv run infra/`, and give it a config file, as in `uv run infra/server.py plan private/dev1.json`. Those with `go run` are complete as they are: start them in the root of this repository. `tailnet.py` takes `private/dev1.tailnet.json`.
+The wizard uses the same code as these commands. They are for daily changes, and for finding out why something doesn't work. Start each with `uv run infra/`, and give it a config file, as in `uv run infra/server.py plan private/dev1.json`. Those with `go run` or `build/` are complete as they are: start them in the root of this repository. `tailnet.py` takes `private/dev1.tailnet.json`.
 
 | Command | What it does | Changes something? |
 |---|---|---|
@@ -251,20 +251,20 @@ The wizard uses the same code as these commands. They are for daily changes, and
 | `go run ./cmd/sleipnr files once` | Syncs a project's shared files now, and says what is the same: `go run ./cmd/sleipnr files once private/dev1.json p1` | Yes, the shared files |
 | `go run ./cmd/sleipnr files compare` | Only says what is the same | No |
 | `go run ./cmd/sleipnr files watch` | Goes on syncing until Ctrl-C. macOS runs this in the background | Yes, the shared files |
-| `wake.py plan` | Shows what AWS would change for waking the server | No. It makes a draft in AWS and deletes it again |
-| `wake.py apply` | Creates or updates the wake function in AWS | Yes |
-| `wake.py renew` | The same with a new secret. The old one stops working | Yes |
-| `wake.py watch` | From now on, wakes the server when Rex opens on this Mac | Yes, on the Mac |
-| `wake.py unwatch` | Stops doing that | Yes, on the Mac |
-| `wake.py phone` | Updates the list that the iPhone reads, and offers the shortcut if it is missing | Yes, in iCloud |
-| `wake.py now` | Wakes the server | Yes, and AWS charges for the server |
+| `go run ./cmd/sleipnr wake plan` | Shows what AWS would change for waking the server: `go run ./cmd/sleipnr wake plan private/dev1.json` | No. It makes a draft in AWS and deletes it again |
+| `go run ./cmd/sleipnr wake apply` | Creates or updates the wake function in AWS | Yes |
+| `go run ./cmd/sleipnr wake renew` | The same with a new secret. The old one stops working | Yes |
+| `build/sleipnr wake watch` | From now on, wakes the server when Rex opens on this Mac. It needs the program that the wizard built, because `go run` deletes its own | Yes, on the Mac |
+| `go run ./cmd/sleipnr wake unwatch` | Stops doing that | Yes, on the Mac |
+| `go run ./cmd/sleipnr wake phone` | Updates the list that the iPhone reads, and offers the shortcut if it is missing | Yes, in iCloud |
+| `go run ./cmd/sleipnr wake now` | Wakes the server | Yes, and AWS charges for the server |
 | `tailnet.py show` | Prints the network rules, without using the key | No |
 | `tailnet.py plan` | Compares the rules with Tailscale | No |
 | `tailnet.py apply` | Makes Tailscale match the rules | Yes |
 
 Each can be run again at any time. For a new server without the wizard, run `server.py apply`, `join`, `setup` and `connect` in this order. Put the addresses that `connect` prints into `private/dev1.tailnet.json`, then run `tailnet.py apply` and `server.py check`.
 
-`server.py apply` and all `wake.py` commands that change AWS use your full sign-in or a role made from it, so run `aws login --profile MY_PROFILE` first if it has expired.
+`server.py apply` and the `wake` commands `plan`, `apply` and `renew` use your full sign-in or a role made from it, so run `aws login --profile MY_PROFILE` first if it has expired.
 
 ## Config files
 
@@ -303,8 +303,8 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | Place | What is there |
 |---|---|
 | [`wizard.py`](wizard.py), [`steps/`](steps/) | The wizard, and its steps grouped by what they set up |
-| [`server.py`](server.py), [`tailnet.py`](tailnet.py), [`wake.py`](wake.py) | The single commands |
-| [`sleipnr`](../cmd/sleipnr) | The program for the Mac, which will take over more of this folder. So far, it syncs shared files. The wizard builds it with Go in `build/` |
+| [`server.py`](server.py), [`tailnet.py`](tailnet.py) | The single commands |
+| [`sleipnr`](../cmd/sleipnr) | The program for the Mac, which will take over more of this folder. So far, it syncs shared files and wakes the server. The wizard builds it with Go in `build/` |
 | [`lib/`](lib/) | What the wizard and the commands share, one job per file |
 | [`aws/server.yaml`](aws/server.yaml) | The network, firewall, server and disk, and the first-boot script |
 | [`aws/wake.yaml`](aws/wake.yaml), [`aws/wake_function.py`](aws/wake_function.py) | The function that wakes the server, and its address |
@@ -321,6 +321,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves a key for one of them |
 | [`scripts/look_at_keys.sh`](scripts/look_at_keys.sh) | Runs on the server: tells the wizard whether these keys still work |
 | [`sleipnr-server`](../cmd/sleipnr-server) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.go`](../internal/gate/rules.go) says what they may do. The Mac builds it with Go |
+| [`internal/mac/wake`](../internal/mac/wake) | Wakes the server when Rex opens on the Mac, and prepares the iPhone to do the same. It is a part of the program for the Mac |
 | [`internal/mac/filesync`](../internal/mac/filesync) | Keeps shared files the same on the Mac and on the server. It is a part of that program, and decides what may come back to the Mac |
 | [`internal/exchange`](../internal/exchange) | Runs on the server, in the project's account: reads and writes its shared files. It is a part of the same program, and so is `file-door`, the only thing a project's file account can do, which is to reach that exchange |
 | [`internal/setup`](../internal/setup) | Runs on the server: installs the software and prepares the accounts. It is a part of the same program, which the Mac sends there for each setup. [`files`](../internal/setup/files) has the settings that the server gets |
@@ -378,9 +379,9 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | You closed Tailscale's sign-in page | Open the link in the **Your turn** frame. If there is none, press Ctrl-C and run the same command again |
 | No sign-in page opens for the server | The first-boot script failed. Read it with `aws ec2 get-console-output`. There is no other way in, so fix [`server.yaml`](aws/server.yaml), remove the server and create it again |
 | `The signing key of ... changed` | Don't work around it. Check on the maker's site whether they announced a new key |
-| Opening Rex on the Mac doesn't wake the server | Run `wake.py now` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-wake.log`. After moving this folder, run `./sleipnr setup` again |
+| Opening Rex on the Mac doesn't wake the server | Run `go run ./cmd/sleipnr wake now private/dev1.json` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-wake.log`. After moving this folder, run `./sleipnr setup` again |
 | Opening Rex on the iPhone doesn't wake the server | Tap **Sleipnr Wake** in the Shortcuts app and read its answer. After a change, iCloud can take a few minutes: wait and tap it again |
-| Waking says `Refused.` | The secret is old. Run `wake.py phone`, wait a few minutes and tap **Sleipnr Wake** on the iPhone |
+| Waking says `Refused.` | The secret is old. Run `go run ./cmd/sleipnr wake phone private/dev1.json`, wait a few minutes and tap **Sleipnr Wake** on the iPhone |
 | `The security token included in the request is invalid` | Your sign-in is too old for CloudFormation, although simple commands still work. The wizard signs in again by itself. For a single command, run `aws login --profile MY_PROFILE` first |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | You used plain `ssh`, and this Mac remembers the server from before it was built again. Use `server.py shell`, which asks Tailscale for the server's identity |
 | `FAIL  p1 sees only its own programs`, or `p1's sites open only in p1` | `setup` leaves a running Rex alone, so it still has its old settings. Run `server.py stop` and then `server.py start` |

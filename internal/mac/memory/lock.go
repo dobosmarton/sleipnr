@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"syscall"
 	"time"
+
+	"github.com/dobosmarton/sleipnr/internal/mac/private"
 )
 
 const (
@@ -21,7 +23,7 @@ func OneAtATime(ctx context.Context, folder string, do func() error) (err error)
 	if err := os.MkdirAll(folder, onlyOwnerFolder); err != nil {
 		return err
 	}
-	lock, err := os.OpenFile(filepath.Join(folder, lockName), os.O_CREATE|os.O_WRONLY, onlyOwner)
+	lock, err := os.OpenFile(filepath.Join(folder, lockName), os.O_CREATE|os.O_WRONLY, private.Mode)
 	if err != nil {
 		return err
 	}

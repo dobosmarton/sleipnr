@@ -74,16 +74,16 @@ class Context:
     def aws(self) -> Aws:
         """The limited sign-in, for the server."""
         server = self.server()
-        self._renew_sign_in()
+        self.renew_sign_in()
         return Aws(server.profile, server.region)
 
     def admin(self) -> Aws:
         """Your full sign-in, for what creates a role."""
         server = self.server()
-        self._renew_sign_in()
+        self.renew_sign_in()
         return Aws(server.admin_profile, server.region)
 
-    def _renew_sign_in(self) -> None:
+    def renew_sign_in(self) -> None:
         """Let one command renew an old sign-in before others start at the same time.
 
         Each command would renew it on its own, and AWS refuses that many at once.
@@ -113,7 +113,7 @@ class Context:
         """Run it, and once more after a new sign-in if the old one is the problem."""
         try:
             deploy()
-        except AwsError as error:
+        except InfraError as error:
             if OLD_SIGN_IN not in str(error):
                 raise
             self.screen.say("AWS wants a newer sign-in for this.")

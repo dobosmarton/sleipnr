@@ -5,12 +5,13 @@ from pathlib import Path
 
 import pytest
 from fakes import DEV1, FakeDisks, FakeScreen
-from lib import common, launch_agent, servers
+from lib import common, servers
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
 from lib.disk_copies import DiskCopyError
 from lib.server_config import Source
 from steps import cloud
+from steps import restore as restore_step
 from steps.context import Context
 from steps.restore import restore
 
@@ -18,7 +19,7 @@ APP = Source(place="/app", private_files=[".env"])
 
 
 @pytest.fixture
-def aws(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeDisks:
+def aws(monkeypatch: pytest.MonkeyPatch) -> FakeDisks:
     """The order of what is done includes the background program and the wait."""
     aws = FakeDisks(datetime(2026, 12, 31, tzinfo=UTC))
     aws.add("night-1", 1)
@@ -27,16 +28,14 @@ def aws(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeDisks:
     def back(_server: object) -> None:
         aws.done.append("back")
 
-    def launchctl(*arguments: str) -> bool:
-        aws.done.append(arguments[0])
-        return True
+    def stop(_files: ConfigFiles, project: str) -> None:
+        aws.done.append(f"stop syncing {project}")
 
     monkeypatch.setattr(common, "LOOK_EVERY_SECONDS", 0)
     monkeypatch.setattr(Context, "admin", lambda _self: aws)
     monkeypatch.setattr(cloud, "is_signed_in", lambda _aws: True)
     monkeypatch.setattr(servers, "wait_until_back", back)
-    monkeypatch.setattr(launch_agent, "AGENTS", tmp_path / "agents")
-    monkeypatch.setattr(launch_agent, "launchctl", launchctl)
+    monkeypatch.setattr(restore_step, "stop_background", stop)
     return aws
 
 
@@ -60,7 +59,13 @@ def test_the_disk_is_copied_and_the_sync_stopped_before_it_is_replaced(
     memory.write_text('{"folder_id": "1", "files": {".env": "2"}}')
     screen.answers = ["2", "dev1"]
     restore(context)
-    assert aws.done == ["copy", "bootout", "start", "put back night-2", "back"]
+    assert aws.done == [
+        "copy",
+        "stop syncing p1",
+        "start",
+        "put back night-2",
+        "back",
+    ]
     assert '"files": {}' in memory.read_text()
 
 

@@ -41,7 +41,7 @@ from lib.devices import (
     read_tailnet,
 )
 from lib.door_test import possible_misuse
-from lib.go_programs import SERVER_PROGRAM
+from lib.go_programs import SERVER_CODE, SERVER_PROGRAM
 from lib.progress import working
 from lib.remote import ADMIN, open_terminal, run_on_server, send_to_server
 from lib.server_config import Server
@@ -236,7 +236,7 @@ def read_script(name: str) -> str:
 
 def setup_id(server: Server) -> str:
     """It changes with everything that a setup of this server does."""
-    described = "\0".join([SERVER_PROGRAM.fingerprint(), server.name, *server.projects])
+    described = "\0".join([SERVER_CODE.fingerprint(), server.name, *server.projects])
     return hashlib.sha256(described.encode()).hexdigest()[:16]
 
 

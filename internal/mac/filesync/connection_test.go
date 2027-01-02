@@ -204,7 +204,9 @@ func FuzzAnswersOnlyChangeWhatMayComeBack(f *testing.F) {
 		home.write("app/notes/a.md", "mine")
 		source := config.Source{Place: home.path("app"), PrivateFiles: []string{".env", "keys"}, SharedFiles: []string{"list.yaml", "notes"}}
 		files := config.Files{Name: "dev1", Folder: home.path("private")}
-		save(t, home.path("private/dev1.json"), map[string]any{"projects": []string{"p1"}, "sources": map[string]any{"p1": []any{source}}})
+		save(t, home.path("private/dev1.json"), map[string]any{
+			"name": "dev1", "region": "eu-north-1", "admin_profile": "admin", "projects": []string{"p1"}, "sources": map[string]any{"p1": []any{source}},
+		})
 		server := &Connection{io.Discard, wire.NewReader(bytes.NewReader(answers)), func() {}, answerWithin}
 		_, _ = New(files, "p1").Sync(t.Context(), server)
 		home.expect("app/.env", "key")

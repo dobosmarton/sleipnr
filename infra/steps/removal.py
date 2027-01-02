@@ -1,20 +1,18 @@
 """Taking everything away again that the wizard set up for one server."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from functools import partial
 from typing import Final
 
-from lib import disk_copies, phone_list, rex, servers, shortcut, wake_service
+from lib import disk_copies, file_sync, rex, servers, wake_service
 from lib.aws import delete_stack, has_stack
 from lib.common import InfraError, parse
 from lib.devices import MACHINES
 from lib.disk_copies import DiskCopy
 from lib.keychain import delete_item, read_item
-from lib.launch_agent import LaunchAgent
 from lib.screen import insist_on_name
-from lib.sync_agent import sync_agent
 from lib.tailnet_rules import closed_policy
 from lib.tailscale_api import (
     KeyRefusedError,
@@ -23,7 +21,6 @@ from lib.tailscale_api import (
     apply_plan,
     make_plan,
 )
-from lib.watcher import watcher
 from pydantic import BaseModel, Field
 
 from steps.apps import address_of
@@ -66,12 +63,6 @@ def has_other_servers(context: Context) -> bool:
         stack.name.startswith("sleipnr-") and stack.name != own and stack.status != GONE
         for stack in parse(StackSummaries, text).stacks
     )
-
-
-def remove_wake_function(context: Context) -> None:
-    server = context.files.server()
-    delete_stack(context.admin(), wake_service.stack_name(server))
-    delete_item(wake_service.KEYCHAIN_ITEM, "-a", server.name)
 
 
 def has_key(context: Context) -> bool:
@@ -119,9 +110,15 @@ def close_network(context: Context) -> None:
     apply_plan(api, make_plan(api, closed_policy(context.files.tailnet())))
 
 
-def remove_agents(agents: Sequence[LaunchAgent]) -> None:
-    for agent in agents:
-        agent.remove()
+def is_syncing(context: Context) -> bool:
+    files = context.files
+    states = (file_sync.background(files, one) for one in files.server().projects)
+    return any(state != "absent" for state in states)
+
+
+def stop_syncing(context: Context) -> None:
+    for project in context.files.server().projects:
+        file_sync.stop_background(context.files, project)
 
 
 def all_copies(context: Context) -> list[DiskCopy]:
@@ -161,31 +158,23 @@ def items(context: Context, kept: DiskCopy | None) -> list[Item]:
 
 
 def on_your_devices(context: Context) -> list[Item]:
-    files, server = context.files, context.files.server()
-    waker = watcher(server, files.server_path)
-    syncs = [
-        sync_agent(server, name, files.server_path) for name in server.sharing_projects
-    ]
+    files = context.files
     return [
         Item(
+            "what wakes the server: the function in AWS and its secret, the background "
+            "program on this Mac, and its entry in the iPhone's list",
+            partial(wake_service.remains, files),
+            partial(wake_service.remove, files),
+        ),
+        Item(
             "the background programs that sync your shared files. The files stay here",
-            lambda: any(sync.file.exists() for sync in syncs),
-            partial(remove_agents, syncs),
+            partial(is_syncing, context),
+            partial(stop_syncing, context),
         ),
         Item(
-            "the background program that wakes the server",
-            waker.file.exists,
-            waker.remove,
-        ),
-        Item(
-            f"{server.name} in Rex on this Mac",
+            f"{files.name} in Rex on this Mac",
             lambda: bool(addresses_in_rex(context)),
             partial(forget_in_rex, context),
-        ),
-        Item(
-            f"{server.name} in the iPhone's list",
-            lambda: any(one.name == server.name for one in phone_list.read().servers),
-            partial(phone_list.remove, server.name),
         ),
     ]
 
@@ -193,14 +182,8 @@ def on_your_devices(context: Context) -> list[Item]:
 def in_aws(context: Context, kept: DiskCopy | None) -> list[Item]:
     """The copies go after the server: if that fails, they are still there."""
     server = context.files.server()
-    wake_function = wake_service.stack_name(server)
     schedule = disk_copies.stack_name(server)
     return [
-        Item(
-            "the wake function in AWS and its secret",
-            lambda: has_stack(context.admin(), wake_function),
-            partial(remove_wake_function, context),
-        ),
         Item(
             "the schedule in AWS that copies its disk every night",
             lambda: has_stack(context.admin(), schedule),
@@ -264,7 +247,7 @@ def by_hand(context: Context, kept: DiskCopy | None) -> str:
         f"If you set up {name} again, leave the rest as it is: setup uses it again, or "
         "replaces it.\n"
         "If you don't, only you can remove these:\n"
-        f"  - the shortcut {shortcut.NAME} and its automation on the iPhone, unless "
+        f"  - the shortcut {wake_service.SHORTCUT} and its automation on the iPhone, unless "
         "you have other servers\n"
         f"  - {name} in Rex on the iPhone, under Remote Hosts. On this Mac too, if it is "
         "still there\n"

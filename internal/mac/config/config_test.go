@@ -24,8 +24,11 @@ func TestFilesAreNamedAfterTheServer(t *testing.T) {
 	}
 }
 
-func TestOnlyWhatAProjectSharesMatters(t *testing.T) {
-	server, err := read(t, `{"name": "dev1", "region": "eu-north-1", "projects": ["p1", "p2"], "sources": {"p1": [
+// What every config has.
+const start = `{"name": "dev1", "region": "eu-north-1", "admin_profile": "admin", `
+
+func TestEachProjectSharesItsOwn(t *testing.T) {
+	server, err := read(t, start+`"disk_gib": 80, "projects": ["p1", "p2"], "sources": {"p1": [
 		{"place": "/code/app", "private_files": [".env"], "without_key": true},
 		{"place": "https://example.com/me/other.git"},
 		{"place": "/data", "shared_files": ["."]}
@@ -48,11 +51,14 @@ func TestOnlyWhatAProjectSharesMatters(t *testing.T) {
 	}
 }
 
-func TestAConfigWithAMistakeStopsTheSync(t *testing.T) {
-	source := func(text string) string { return `{"projects": ["p1"], "sources": {"p1": [{` + text + `}]}}` }
+func TestAConfigWithAMistakeIsRefused(t *testing.T) {
+	source := func(text string) string { return start + `"projects": ["p1"], "sources": {"p1": [{` + text + `}]}}` }
 	for text, reason := range map[string]string{
-		`{`:                         "not valid",
-		`{"projects": ["-oProxy"]}`: "no name of a project",
+		`{`:                                "not valid",
+		start + `"projects": ["-oProxy"]}`: "no name of a project",
+		strings.Replace(start, "dev1", "dev1 -T /bin/sh", 1) + `"projects": ["p1"]}`:   "no name of a server",
+		strings.Replace(start, "eu-north-1", "--debug", 1) + `"projects": ["p1"]}`:     "no region",
+		strings.Replace(start, `"admin"`, `""`, 1) + `"projects": ["p1"]}`:             "no admin_profile",
 		source(`"place": "/app", "private_file": [".env"]`):                            "private_file",
 		source(`"place": "/app", "private_files": ["../.env"]`):                        "not a way",
 		source(`"place": "/app", "copied_files": ["/etc/hosts"]`):                      "not a way",

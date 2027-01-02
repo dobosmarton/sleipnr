@@ -10,7 +10,13 @@ from typing import Final
 
 import pytest
 from lib import go_programs
-from lib.go_programs import MAC_PROGRAM, ROOT, SERVER_PROGRAM, BuildError, GoProgram
+from lib.go_programs import (
+    MAC_PROGRAM,
+    ROOT,
+    SERVER_CODE,
+    SERVER_PROGRAM,
+    BuildError,
+)
 
 # From the format of programs on Linux: 64 bits, and at byte 18 the kind of processor.
 LINUX_64_BIT: Final = b"\x7fELF\x02"
@@ -52,23 +58,15 @@ def test_a_mac_without_go_says_how_to_get_it(
         MAC_PROGRAM.build(tmp_path)
 
 
-@pytest.mark.parametrize(
-    ("program", "one_of_them"),
-    [
-        (SERVER_PROGRAM, "infra/scripts/network.sh"),
-        (MAC_PROGRAM, "internal/mac/filesync/project.go"),
-    ],
-    ids=["server", "mac"],
-)
-def test_all_files_of_a_program_are_known(program: GoProgram, one_of_them: str) -> None:
-    """Otherwise a change in one of them would never reach a server, or this Mac."""
-    ask = ["go", "list", "-deps", "-f", OWN_FILES, f"./cmd/{program.name}"]
+def test_all_files_of_the_server_s_program_are_known() -> None:
+    """Otherwise a change in one of them would never reach a server."""
+    ask = ["go", "list", "-deps", "-f", OWN_FILES, f"./cmd/{SERVER_PROGRAM.name}"]
     said = subprocess.check_output(
-        ask, cwd=ROOT, env={**os.environ, **program.target}, text=True
+        ask, cwd=ROOT, env={**os.environ, **SERVER_PROGRAM.target}, text=True
     )
     files = {Path(line) for line in said.split("\n") if line}
-    assert ROOT / one_of_them in files
-    assert files <= {*program.sources()}
+    assert ROOT / "infra/scripts/network.sh" in files
+    assert files <= {*SERVER_CODE.sources()}
 
 
 def test_one_that_runs_goes_on_while_a_new_one_takes_its_place(tmp_path: Path) -> None:
@@ -113,37 +111,33 @@ class TestFingerprint:
         for name in ("cmd", "internal", "infra"):
             shutil.copytree(ROOT / name, tmp_path / name)
         shutil.copy(ROOT / "go.mod", tmp_path)
-        for program in (SERVER_PROGRAM, MAC_PROGRAM):
-            assert program.fingerprint(tmp_path) == program.fingerprint()
+        assert SERVER_CODE.fingerprint(tmp_path) == SERVER_CODE.fingerprint()
         return tmp_path
 
     @pytest.mark.parametrize(
         ("name", "changes"),
         [
-            ("go.mod", [SERVER_PROGRAM, MAC_PROGRAM]),
-            ("internal/sharing/rules.go", [SERVER_PROGRAM, MAC_PROGRAM]),
-            ("cmd/sleipnr-server/main.go", [SERVER_PROGRAM]),
-            ("internal/gate/rules.go", [SERVER_PROGRAM]),
-            (
-                "internal/setup/files/project/gatekeeper@.service",
-                [SERVER_PROGRAM],
-            ),
-            ("infra/for_server.go", [SERVER_PROGRAM]),
-            ("infra/scripts/network.sh", [SERVER_PROGRAM]),
-            ("cmd/sleipnr/main.go", [MAC_PROGRAM]),
-            ("internal/mac/filesync/plan.go", [MAC_PROGRAM]),
-            ("internal/sharing/rules_test.go", []),
+            ("go.mod", True),
+            ("internal/sharing/rules.go", True),
+            ("cmd/sleipnr-server/main.go", True),
+            ("internal/gate/rules.go", True),
+            ("internal/setup/files/project/gatekeeper@.service", True),
+            ("infra/for_server.go", True),
+            ("infra/scripts/network.sh", True),
+            ("infra/aws/for_mac.go", False),
+            ("cmd/sleipnr/main.go", False),
+            ("internal/mac/filesync/plan.go", False),
+            ("internal/sharing/rules_test.go", False),
         ],
     )
     def test_it_changes_with_the_code(
-        self, code: Path, name: str, changes: list[GoProgram]
+        self, code: Path, name: str, changes: bool
     ) -> None:
         with (code / name).open("a") as file:
             file.write("\n// changed\n")
-        for program in (SERVER_PROGRAM, MAC_PROGRAM):
-            is_changed = program.fingerprint(code) != program.fingerprint()
-            assert is_changed == (program in changes)
+        is_changed = SERVER_CODE.fingerprint(code) != SERVER_CODE.fingerprint()
+        assert is_changed is changes
 
     def test_files_that_macos_makes_do_not_count(self, code: Path) -> None:
         (code / "internal/setup/files/.DS_Store").write_bytes(b"\xff")
-        assert SERVER_PROGRAM.fingerprint(code) == SERVER_PROGRAM.fingerprint()
+        assert SERVER_CODE.fingerprint(code) == SERVER_CODE.fingerprint()

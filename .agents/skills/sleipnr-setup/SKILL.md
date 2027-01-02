@@ -70,5 +70,5 @@ The pilot runs it, chooses the copy and types the name. It copies the disk first
 | Tailscale key | The pilot deletes it under [Trust credentials](https://console.tailscale.com/admin/settings/trust-credentials) and runs `setup` again |
 | Key for GitHub | The pilot deletes it on [GitHub's page](https://github.com/settings/personal-access-tokens) right away and runs `setup`, which asks for a new one |
 | Claude token | The pilot runs `uv run infra/server.py shell private/NAME.json p1` in the Terminal app, and there `sleipnr-claude-login`, for a new one. The old one works until it is revoked or a year is over. Anthropic documents no way to revoke it: look under Settings > Claude Code in claude.ai, and if it isn't there, ask Anthropic's support |
-| Wake secret | `uv run infra/wake.py renew private/NAME.json`, after a yes. Then tap **Sleipnr Wake** on the iPhone |
+| Wake secret | `go run ./cmd/sleipnr wake renew private/NAME.json`, after a yes. Then tap **Sleipnr Wake** on the iPhone |
 | Sign-in link | Stop the wizard with Ctrl-C and run it again. Then look for unknown devices on the [Machines page](https://login.tailscale.com/admin/machines) |

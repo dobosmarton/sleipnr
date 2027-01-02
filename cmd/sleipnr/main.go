@@ -1,5 +1,5 @@
 // Command sleipnr is everything of Sleipnr that runs on the Mac. So far, that is the sync of shared
-// files. The rest is still in infra/.
+// files, and waking a server. The rest is still in infra/, and uses this.
 package main
 
 import (
@@ -21,8 +21,29 @@ const usage = `Keep the shared files of a project the same on this Mac and on th
 To choose which files are shared, run ./sleipnr files. It also uses these, and -json after once and
 compare:
 
+  sleipnr files start           private/dev1.json p1       from now on, sync in the background
+  sleipnr files stop            private/dev1.json p1       stop doing that
+  sleipnr files background      private/dev1.json p1       absent, outdated or running
   sleipnr files start-over      private/dev1.json p1       before the server gets an older disk
-  sleipnr files allow-full-keys private/dev1.json p1 app   after you saw which keys of app are sent`
+  sleipnr files allow-full-keys private/dev1.json p1 app   after you saw which keys of app are sent
+
+Wake a paused server when you open Rex, without signing in to AWS.
+
+  sleipnr wake plan    private/dev1.json   show what AWS would change; changes nothing
+  sleipnr wake apply   private/dev1.json   create or update the wake function in AWS
+  sleipnr wake renew   private/dev1.json   the same with a new secret; the old one stops working
+  sleipnr wake phone   private/dev1.json   update the iPhone's list, and offer the shortcut if it is missing
+  sleipnr wake watch   private/dev1.json   from now on, wake the server when Rex opens on this Mac
+  sleipnr wake unwatch private/dev1.json   stop doing that
+  sleipnr wake now     private/dev1.json   wake the server
+
+To set all of this up, run ./sleipnr setup. It uses these too, and ./sleipnr remove uses the last two:
+
+  sleipnr wake missing-on-mac   private/dev1.json   what this Mac still needs to wake the server
+  sleipnr wake missing-on-phone private/dev1.json   what iCloud still has to bring to the iPhone
+  sleipnr wake missing-call     private/dev1.json   whether the iPhone called in the last 30 days
+  sleipnr wake remains          private/dev1.json   whether there is anything to remove
+  sleipnr wake remove           private/dev1.json   take everything away that could wake the server`
 
 const (
 	failed   = 1
@@ -41,8 +62,12 @@ func main() {
 
 func run(ctx context.Context, arguments []string, says, problems io.Writer) int {
 	err := errUse
-	if len(arguments) > 1 && arguments[0] == "files" {
+	switch {
+	case len(arguments) < 2:
+	case arguments[0] == "files":
 		err = files(ctx, arguments[1], arguments[2:], says, problems)
+	case arguments[0] == "wake":
+		err = wakeUp(ctx, arguments[1], arguments[2:], says)
 	}
 	if err == nil {
 		return 0

@@ -5,9 +5,8 @@ from collections.abc import Sequence
 from lib import disk_copies, servers
 from lib.disk_copies import DiskCopy, DiskCopyError, moment
 from lib.disk_restore import put_back
-from lib.file_sync import start_over
+from lib.file_sync import start_over, stop_background
 from lib.screen import Screen, insist_on_name
-from lib.sync_agent import sync_agent
 
 from steps.cloud import sign_in_if_needed
 from steps.context import Context
@@ -63,5 +62,5 @@ def stop_syncing(context: Context) -> None:
     """
     server = context.server()
     for project in server.sharing_projects:
-        sync_agent(server, project, context.files.server_path).remove()
+        stop_background(context.files, project)
         start_over(context.files, project)

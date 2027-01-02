@@ -1,6 +1,6 @@
-// Runs a command each time Rex comes to the front on this Mac. `wake.py watch` keeps it running.
+// Runs a command each time Rex comes to the front on this Mac. `sleipnr wake watch` keeps it running.
 //
-//   osascript -l JavaScript rex_opened.js BUNDLE_ID PROGRAM ARGUMENTS...
+//   osascript -l JavaScript -e "$(cat rex_opened.js)" BUNDLE_ID PROGRAM ARGUMENTS...
 ObjC.import("AppKit");
 
 const PAUSE_SECONDS = 60; // switching back and forth between windows is one opening

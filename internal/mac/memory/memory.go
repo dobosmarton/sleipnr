@@ -12,12 +12,11 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+
+	"github.com/dobosmarton/sleipnr/internal/mac/private"
 )
 
-const (
-	onlyOwner       = 0o600
-	onlyOwnerFolder = 0o700
-)
+const onlyOwnerFolder = 0o700
 
 // Memory is about the last sync.
 type Memory struct {
@@ -73,24 +72,7 @@ func (s Store) Remember(memory Memory) error {
 	if err != nil {
 		return err
 	}
-	draft := filepath.Join(s.folder, ".last-sync.json.new")
-	file, err := os.OpenFile(draft, newFile, onlyOwner)
-	if err != nil {
-		return err
-	}
-	if err := fill(file, append(text, '\n')); err != nil {
-		return err
-	}
-	return os.Rename(draft, s.path())
-}
-
-const newFile = os.O_CREATE | os.O_TRUNC | os.O_WRONLY
-
-// fill waits until the contents are on the disk. After a power cut, there could otherwise be an
-// empty file with this name.
-func fill(file *os.File, contents []byte) error {
-	_, err := file.Write(contents)
-	return errors.Join(err, file.Sync(), file.Close())
+	return private.Replace(s.path(), append(text, '\n'))
 }
 
 // AllowFullKeys is for after a person saw which keys are sent, and said yes.

@@ -6,21 +6,24 @@ from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
 from time import sleep
+from typing import get_args
 
 import pytest
 from fakes import DEV1, LINK, FakeAws, FakeScreen, config_with, device, tailnet_with
-from lib import facts, rex, servers, wake_service
+from lib import common, facts, rex, servers, wake_service
 from lib.aws import Aws, AwsError
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
 from lib.devices import Device, DeviceError, Tailnet
 from lib.facts import Facts, FactsError
+from lib.mac_program import MacProgramError
 from lib.screen import StoppedError
 from lib.step import NotYetError, WaitingError
 from lib.tailscale_api import KeyRefusedError, ListedDevice, Response, TailnetApi
-from lib.wake_service import Access
+from lib.wake_service import Missing
 from pydantic import SecretStr
 from steps import apps, cloud, mac, machine, network, waking
 from steps import context as context_module
@@ -105,15 +108,19 @@ class TestAws:
         with pytest.raises(NotYetError, match="free plan"):
             cloud.check_sign_in(context)
 
+    @pytest.mark.parametrize("error", [AwsError, MacProgramError])
     def test_an_old_sign_in_is_renewed_once(
-        self, context: Context, monkeypatch: pytest.MonkeyPatch
+        self,
+        context: Context,
+        monkeypatch: pytest.MonkeyPatch,
+        error: type[InfraError],
     ) -> None:
         signed_in: list[object] = []
         monkeypatch.setattr("steps.context.sign_in", signed_in.append)
 
         def deploy() -> None:
             if not signed_in:
-                raise AwsError(f"The {OLD_SIGN_IN}")
+                raise error(f"The {OLD_SIGN_IN}")
 
         context.with_new_sign_in(deploy)
         assert len(signed_in) == 1
@@ -420,19 +427,76 @@ class TestRex:
 
 
 class TestWaking:
-    def test_the_iphone_counts_only_after_it_has_called(
-        self, context: Context, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        access = Access(secret="made-up", address="https://one.example/")
-        monkeypatch.setattr(wake_service, "find_access", lambda _server: access)
-        monkeypatch.setattr(waking, "phone_has_called", lambda _context: False)
-        with pytest.raises(NotYetError):
-            waking.check_automation(context)
+    @pytest.fixture
+    def did(self, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+        """What the steps did, in this order. Nothing real is reached."""
+        did: list[str] = []
+        for name in ("apply", "watch", "prepare_phone"):
+            note = partial(lambda name, _files: did.append(name), name)
+            monkeypatch.setattr(wake_service, name, note)
+        monkeypatch.setattr(Context, "renew_sign_in", lambda _self: did.append("renew"))
+        monkeypatch.setattr(common, "LOOK_EVERY_SECONDS", 0)
+        return did
 
+    @staticmethod
+    def misses(monkeypatch: pytest.MonkeyPatch, *each_time: Missing) -> None:
+        answers = iter(each_time)
+        for name in ("missing_on_mac", "missing_on_phone", "missing_call"):
+            monkeypatch.setattr(wake_service, name, lambda _files: next(answers))
+
+    def test_everything_that_can_be_missing_has_words(self) -> None:
+        assert {"nothing", *waking.IN_WORDS} == {*get_args(Missing.__value__)}
+
+    @pytest.mark.parametrize(
+        "check", [waking.check_mac, waking.check_shortcut, waking.check_automation]
+    )
+    def test_only_nothing_is_done(
+        self,
+        context: Context,
+        did: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+        check: Callable[[Context], str],
+    ) -> None:
+        self.misses(monkeypatch, "nothing", "call", "function")
+        assert "dev1" in check(context)
+        with pytest.raises(NotYetError, match="30 days"):
+            check(context)
+        # The steps about the iPhone wait for the one about the Mac.
+        with pytest.raises(NotYetError if check is waking.check_mac else WaitingError):
+            check(context)
+        # Others may ask AWS at the same time.
+        assert {*did} == (set() if check is waking.check_shortcut else {"renew"})
+
+    def test_the_function_comes_before_the_program_that_calls_it(
+        self, context: Context, did: list[str]
+    ) -> None:
+        waking.set_up_mac(context)
+        assert did == ["apply", "watch"]
+
+    def test_a_shortcut_that_is_there_needs_nothing_from_you(
+        self,
+        context: Context,
+        screen: FakeScreen,
+        did: list[str],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        self.misses(monkeypatch, "nothing")
+        waking.add_shortcut(context)
+        assert (did, screen.shown) == (["prepare_phone"], [])
+
+    @pytest.mark.usefixtures("did")
+    def test_it_waits_until_you_added_the_shortcut(
+        self, context: Context, screen: FakeScreen, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.misses(monkeypatch, "shortcut", "shortcut", "nothing")
+        waking.add_shortcut(context)
+        assert ["Click Add Shortcut" in text for text in screen.shown] == [True]
+
+    @pytest.mark.usefixtures("did")
     def test_you_are_warned_that_the_iphone_shows_the_secrets(
         self, context: Context, screen: FakeScreen, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setattr(waking, "phone_has_called", lambda _context: True)
+        self.misses(monkeypatch, "call", "nothing")
         waking.explain_automation(context)
         assert "never share a picture" in " ".join(screen.shown)
 

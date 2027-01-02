@@ -122,7 +122,7 @@ func connected(t *testing.T, sources ...config.Source) *pair {
 func (p *pair) configure(sources ...config.Source) {
 	p.Helper()
 	save(p.T, filepath.Join(p.files.Folder, "dev1.json"), map[string]any{
-		"name": "dev1", "projects": []string{"p1"}, "sources": map[string]any{"p1": sources},
+		"name": "dev1", "region": "eu-north-1", "admin_profile": "admin", "projects": []string{"p1"}, "sources": map[string]any{"p1": sources},
 	})
 }
 

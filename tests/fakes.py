@@ -31,6 +31,12 @@ LINK = "https://login.tailscale.com/a/abc123"
 only_on_a_mac = pytest.mark.skipif(sys.platform != "darwin", reason="asks macOS itself")
 
 
+def script(path: Path, text: str) -> None:
+    """A program that stands in for a real one."""
+    path.write_text(f"#!/bin/sh\n{text}\n")
+    path.chmod(0o755)
+
+
 CLIENT = GitHubAccount(login="ann-client", name="Ann", email="ann@client.example")
 # It answers from the files that FakeGitHub writes. What an account may see depends on the
 # token it is asked with, as on GitHub.

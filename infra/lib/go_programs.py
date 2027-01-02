@@ -25,21 +25,17 @@ class BuildError(InfraError):
 
 
 @dataclass(frozen=True, slots=True)
-class GoProgram:
-    name: str
-    # All code that could be a part of it, as patterns from the root of this repository.
-    code: tuple[str, ...]
-    # Which kind of computer it is for. Without C, it needs nothing that this computer
-    # might have in another version.
-    target: Mapping[str, str]
-    # A folder that the patterns find too, but that is only for another program.
-    without: str | None = None
+class SourceCode:
+    # Patterns from the root of this repository.
+    patterns: tuple[str, ...]
+    # A folder that they find too, but that is only for another program.
+    without: str
 
     def sources(self, root: Path = ROOT) -> list[Path]:
         """Everything that it is made of: Go code, and the files that this embeds."""
         code = {
             file
-            for pattern in self.code
+            for pattern in self.patterns
             for file in root.glob(pattern)
             if not file.name.endswith("_test.go") and not self._leaves_out(root, file)
         }
@@ -53,7 +49,7 @@ class GoProgram:
         return sorted(code | embedded)
 
     def _leaves_out(self, root: Path, file: Path) -> bool:
-        return self.without is not None and file.is_relative_to(root / self.without)
+        return file.is_relative_to(root / self.without)
 
     def fingerprint(self, root: Path = ROOT) -> str:
         """Changes with the code. It needs no build, so it also works before Go is there."""
@@ -62,6 +58,14 @@ class GoProgram:
             name = str(file.relative_to(root))
             digest.update(f"{name}\0{file.read_text()}\0".encode())
         return digest.hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class GoProgram:
+    name: str
+    # Which kind of computer it is for. Without C, it needs nothing that this computer
+    # might have in another version.
+    target: Mapping[str, str]
 
     def build(self, folder: Path) -> Path:
         """Go gets the version that go.mod names by itself, and checks where it comes from.
@@ -102,19 +106,11 @@ def files_in(place: Path) -> list[Path]:
 
 SERVER_PROGRAM: Final = GoProgram(
     name="sleipnr-server",
-    code=("go.*", "cmd/sleipnr-server/*.go", "infra/*.go", "internal/**/*.go"),
     target={"GOOS": "linux", "GOARCH": "arm64", "CGO_ENABLED": "0"},
+)
+SERVER_CODE: Final = SourceCode(
+    patterns=("go.*", "cmd/sleipnr-server/*.go", "infra/*.go", "internal/**/*.go"),
     # A change there must not look as if the server needed another setup.
     without="internal/mac",
 )
-MAC_PROGRAM: Final = GoProgram(
-    name="sleipnr",
-    code=(
-        "go.*",
-        "cmd/sleipnr/*.go",
-        "internal/mac/**/*.go",
-        "internal/sharing/*.go",
-        "internal/wire/*.go",
-    ),
-    target={"CGO_ENABLED": "0"},
-)
+MAC_PROGRAM: Final = GoProgram(name="sleipnr", target={"CGO_ENABLED": "0"})

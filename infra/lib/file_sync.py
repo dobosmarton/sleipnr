@@ -4,24 +4,19 @@ The program that does it is cmd/sleipnr, and its code is in internal/mac. Here i
 wizard uses it.
 """
 
-import subprocess
 from collections.abc import Callable
-from typing import Final
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from lib.common import InfraError, parse
+from lib import mac_program
+from lib.common import parse
 from lib.config_files import ConfigFiles
-from lib.go_programs import MAC_PROGRAM, ROOT
 from lib.server_config import Source
 from lib.sources import folder_name
 
-# Git ignores it. The background program runs from there.
-PROGRAMS: Final = ROOT / "build"
-
-
-class SyncError(InfraError):
-    pass
+# Outdated is also a program that doesn't run.
+type State = Literal["absent", "outdated", "running"]
 
 
 class Result(BaseModel):
@@ -38,7 +33,7 @@ class Result(BaseModel):
     text: str
 
 
-class Answer(BaseModel):
+class Report(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     # What you should know, such as a file that changed on both sides.
@@ -57,43 +52,43 @@ def compare_now(files: ConfigFiles, project: str) -> list[Result]:
     return _ask("compare", files, project, lambda _news: None)
 
 
+def background(files: ConfigFiles, project: str) -> State:
+    """How the program is that syncs this project in the background."""
+    words = ("files", "background", str(files.server_path), project)
+    return mac_program.ask(mac_program.Answer[State], *words)
+
+
+def start_background(files: ConfigFiles, project: str) -> None:
+    """With the newest code. An older one ends."""
+    mac_program.do("files", "start", str(files.server_path), project)
+
+
+def stop_background(files: ConfigFiles, project: str) -> None:
+    """There may be none."""
+    mac_program.do("files", "stop", str(files.server_path), project)
+
+
 def start_over(files: ConfigFiles, project: str) -> None:
     """Before the server gets an older disk. Stop the background program first."""
-    _check(_run("start-over", str(files.server_path), project))
+    mac_program.do("files", "start-over", str(files.server_path), project)
 
 
 def allow_full_keys(files: ConfigFiles, project: str, source: Source) -> None:
     """After you saw which keys are sent, and said yes."""
-    _check(
-        _run("allow-full-keys", str(files.server_path), project, folder_name(source))
-    )
+    words = (str(files.server_path), project, folder_name(source))
+    mac_program.do("files", "allow-full-keys", *words)
 
 
 def _ask(
     command: str, files: ConfigFiles, project: str, tell: Callable[[str], None]
 ) -> list[Result]:
-    done = _run(command, "-json", str(files.server_path), project)
+    words = ("files", command, "-json", str(files.server_path), project)
+    done = mac_program.run(*words)
     if not done.stdout:
-        _check(done)
-    answer = parse(Answer, done.stdout)
-    for news in answer.news:
+        mac_program.check(done)
+    report = parse(Report, done.stdout)
+    for news in report.news:
         tell(news)
     # Other folders may have worked, so their news come first.
-    _check(done)
-    return answer.folders
-
-
-def _run(*arguments: str) -> subprocess.CompletedProcess[str]:
-    program = MAC_PROGRAM.build(PROGRAMS)
-    return subprocess.run(
-        [program, "files", *arguments],
-        capture_output=True,
-        text=True,
-        errors="replace",
-        check=False,
-    )
-
-
-def _check(done: subprocess.CompletedProcess[str]) -> None:
-    if done.returncode != 0:
-        raise SyncError(done.stderr.strip() or "The sync of shared files broke off.")
+    mac_program.check(done)
+    return report.folders

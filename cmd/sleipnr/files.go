@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 
+	"github.com/dobosmarton/sleipnr/internal/mac/background"
 	"github.com/dobosmarton/sleipnr/internal/mac/config"
 	"github.com/dobosmarton/sleipnr/internal/mac/filesync"
 	"github.com/dobosmarton/sleipnr/internal/mac/notice"
@@ -16,7 +18,9 @@ import (
 )
 
 // How many words follow each command.
-var wordsAfter = map[string]int{"once": 2, "compare": 2, "watch": 2, "start-over": 2, "allow-full-keys": 3}
+var wordsAfter = map[string]int{
+	"once": 2, "compare": 2, "watch": 2, "start": 2, "stop": 2, "background": 2, "start-over": 2, "allow-full-keys": 3,
+}
 
 func files(ctx context.Context, command string, arguments []string, says, problems io.Writer) error {
 	flags := flag.NewFlagSet(command, flag.ContinueOnError)
@@ -41,6 +45,12 @@ func files(ctx context.Context, command string, arguments []string, says, proble
 		notify := func(news string) { notice.Show(ctx, news) }
 		filesync.New(one.files, one.name).Watch(ctx, one.connect, notify, problems)
 		return nil
+	case "start":
+		return one.start(ctx)
+	case "stop":
+		return one.stop(ctx)
+	case "background":
+		return one.tellState(ctx, says)
 	case "start-over":
 		return filesync.StartOver(ctx, one.files, one.name)
 	case "allow-full-keys":
@@ -61,6 +71,55 @@ func (p project) connect(ctx context.Context, do func(*filesync.Connection) erro
 		return err
 	}
 	return filesync.Connect(ctx, device, p.name, do)
+}
+
+func (p project) start(ctx context.Context) error {
+	programs, program, err := p.inBackground()
+	if err != nil {
+		return err
+	}
+	return programs.Install(ctx, program)
+}
+
+func (p project) stop(ctx context.Context) error {
+	programs, program, err := p.inBackground()
+	if err != nil {
+		return err
+	}
+	return programs.Remove(ctx, program.Label)
+}
+
+func (p project) tellState(ctx context.Context, says io.Writer) error {
+	programs, program, err := p.inBackground()
+	if err != nil {
+		return err
+	}
+	state, err := programs.Look(ctx, program)
+	if err != nil {
+		return err
+	}
+	return tellWizard(says, state)
+}
+
+// inBackground is an error for a project that the config doesn't have.
+func (p project) inBackground() (programs background.Programs, program background.Program, err error) {
+	server, err := p.files.Server()
+	if err != nil {
+		return programs, program, err
+	}
+	if _, err := server.Sharing(p.name); err != nil {
+		return programs, program, err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return programs, program, err
+	}
+	self, err := os.Executable()
+	if err != nil {
+		return programs, program, err
+	}
+	program, err = filesync.InBackground(p.files, p.name, self)
+	return background.Of(home), program, err
 }
 
 type question func(*filesync.Project, context.Context, *filesync.Connection) (filesync.Report, error)
@@ -87,8 +146,8 @@ func writeForPerson(says io.Writer, report filesync.Report) error {
 	return nil
 }
 
-// answer is for the wizard. infra/lib/file_sync.py reads it.
-type answer struct {
+// report is for the wizard. infra/lib/file_sync.py reads it.
+type report struct {
 	News    []string `json:"news"`
 	Folders []folder `json:"folders"`
 }
@@ -100,10 +159,10 @@ type folder struct {
 	Text      string            `json:"text"`
 }
 
-func writeForWizard(says io.Writer, report filesync.Report) error {
-	folders := make([]folder, len(report.Results))
-	for number, result := range report.Results {
+func writeForWizard(says io.Writer, found filesync.Report) error {
+	folders := make([]folder, len(found.Results))
+	for number, result := range found.Results {
 		folders[number] = folder{result.Folder, result.Different, result.Refused, result.String()}
 	}
-	return json.MarshalWrite(says, answer{report.News, folders})
+	return json.MarshalWrite(says, report{found.News, folders})
 }

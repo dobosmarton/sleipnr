@@ -12,7 +12,7 @@ from fakes import DEV1, EXAMPLE, INFRA, LINK, FakeAws, device, tailnet_with
 from lib import servers, sign_in
 from lib.common import ConfigError, InfraError, read_config
 from lib.devices import Device
-from lib.go_programs import GoProgram
+from lib.go_programs import GoProgram, SourceCode
 from lib.server_config import Server
 
 
@@ -114,7 +114,7 @@ class TestSetUp:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         before = servers.setup_id(DEV1)
-        monkeypatch.setattr(GoProgram, "fingerprint", lambda _self: "another one")
+        monkeypatch.setattr(SourceCode, "fingerprint", lambda _self: "another one")
         assert servers.setup_id(DEV1) != before
 
 

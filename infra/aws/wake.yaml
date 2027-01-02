@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: Sleipnr - a web address that starts one paused server
 
-# infra/wake.py deploys this with your full sign-in, because it creates a role.
+# internal/mac/wake deploys this with your full sign-in, because it creates a role.
 # Its stack is not called sleipnr-*, so the deploy role can't change it.
 
 Parameters:

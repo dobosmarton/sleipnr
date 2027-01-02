@@ -7,9 +7,17 @@ from pathlib import Path
 
 import pytest
 from fakes import FakeApi, FakeGitHub
-from lib import file_sync
+from lib import mac_program
+from lib.common import ConfigError
 from lib.go_programs import ROOT
 
+# What only reads and writes the folders of a test.
+HARMLESS = {
+    ("files", "once"),
+    ("files", "compare"),
+    ("files", "start-over"),
+    ("files", "allow-full-keys"),
+}
 REFUSE = '#!/bin/bash\necho "a test asked the real $0: $*" >&2\nexit 1\n'
 
 
@@ -40,7 +48,24 @@ def programs(tmp_path_factory: pytest.TempPathFactory) -> Path:
 @pytest.fixture(autouse=True)
 def real_program_stays(programs: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The background program on this Mac may be running from there."""
-    monkeypatch.setattr(file_sync, "PROGRAMS", programs)
+    monkeypatch.setattr(mac_program, "PROGRAMS", programs)
+
+
+@pytest.fixture(autouse=True)
+def this_mac_stays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The program uses the real Keychain and starts real programs in the background.
+
+    It reads the config first, so a test without one can still see whether it knows a command.
+    """
+    run = mac_program.run
+
+    def only_sync(*words: str) -> subprocess.CompletedProcess[str]:
+        has_config = any(Path(word).is_file() for word in words)
+        if has_config and words[:2] not in HARMLESS:
+            raise ConfigError(f"a test asked for {' '.join(words[:2])} on this Mac")
+        return run(*words)
+
+    monkeypatch.setattr(mac_program, "run", only_sync)
 
 
 @pytest.fixture

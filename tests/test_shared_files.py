@@ -6,12 +6,11 @@ from pathlib import Path
 
 import pytest
 from fakes import DEV1, FakeScreen, config_with, device, tailnet_with
-from lib import common, launch_agent, servers
+from lib import common, servers
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
 from lib.facts import Facts
-from lib.file_sync import Result
-from lib.go_programs import GoProgram
+from lib.file_sync import Result, State
 from lib.screen import StoppedError
 from lib.server_config import Server, Source
 from lib.shared_list import shared_list
@@ -42,7 +41,15 @@ def context(tmp_path: Path, screen: FakeScreen) -> Context:
 
 
 @pytest.fixture
-def did(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+def state(monkeypatch: pytest.MonkeyPatch) -> dict[str, State]:
+    """Of the program in the background, by project."""
+    state: dict[str, State] = {"p1": "absent"}
+    monkeypatch.setattr(shared_files, "background", lambda _files, name: state[name])
+    return state
+
+
+@pytest.fixture
+def did(state: dict[str, State], monkeypatch: pytest.MonkeyPatch) -> list[str]:
     """What the step did, in this order. Nothing real is reached."""
     did: list[str] = []
 
@@ -53,10 +60,17 @@ def did(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
         return noted
 
+    def start(_files: ConfigFiles, project: str) -> None:
+        did.append("start")
+        state[project] = "running"
+
+    def stop(_files: ConfigFiles, project: str) -> None:
+        did.append("stop")
+        state[project] = "absent"
+
     tailnet = tailnet_with(device("dev1", ["tag:server"]))
-    monkeypatch.setattr(launch_agent, "AGENTS", tmp_path / "agents")
-    monkeypatch.setattr(launch_agent, "launchctl", lambda *_all: True)
-    monkeypatch.setattr(GoProgram, "build", note("build", None))
+    monkeypatch.setattr(shared_files, "start_background", start)
+    monkeypatch.setattr(shared_files, "stop_background", stop)
     monkeypatch.setattr(shared_files, "read_tailnet", lambda: tailnet)
     monkeypatch.setattr(servers, "share", note("list", None))
     monkeypatch.setattr(servers, "restart_tailscale", note("restart", None))
@@ -95,7 +109,7 @@ def test_on_a_new_server_the_rule_comes_only_after_the_test(
     with pytest.raises(NotYetError):
         check_files(context)
     share_files(context)
-    assert did == ["list", "restart", "test", "rule", "sync", "build"]
+    assert did == ["list", "restart", "test", "rule", "sync", "start"]
     use_facts(monkeypatch, facts_of(SHARING))
     assert check_files(context) == "app in p1: 2 files are the same on both sides"
 
@@ -130,24 +144,27 @@ def test_a_server_without_the_limits_is_tested_again(
     trust(context)
     use_facts(monkeypatch, facts_of(SHARING) - {"tailscale limited"})
     share_files(context)
-    assert did == ["rule", "restart", "test", "rule", "sync", "build"]
+    assert did == ["rule", "restart", "test", "rule", "sync", "start"]
 
 
 def test_after_you_share_nothing_the_program_goes_and_the_server_knows(
-    context: Context, did: list[str], monkeypatch: pytest.MonkeyPatch
+    context: Context,
+    did: list[str],
+    state: dict[str, State],
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     trust(context)
     use_facts(monkeypatch, facts_of(SHARING))
     share_files(context)
-    assert list(launch_agent.AGENTS.iterdir()) != []
+    assert state == {"p1": "running"}
     did.clear()
     context.files.save_server(DEV1)
     with pytest.raises(NotYetError, match="newest choice"):
         check_files(context)
     share_files(context)
-    assert did == ["list", "rule"]
+    assert did == ["list", "stop", "rule"]
     assert context.tailnet().tested_file_accounts == []
-    assert list(launch_agent.AGENTS.iterdir()) == []
+    assert state == {"p1": "absent"}
 
 
 @pytest.mark.usefixtures("did")
@@ -174,13 +191,13 @@ def test_it_syncs_until_both_sides_are_the_same(
 
 @pytest.mark.usefixtures("did")
 def test_a_program_with_older_code_is_not_done(
-    context: Context, monkeypatch: pytest.MonkeyPatch
+    context: Context, state: dict[str, State], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     trust(context)
     use_facts(monkeypatch, facts_of(SHARING))
     share_files(context)
     check_files(context)
-    monkeypatch.setattr(GoProgram, "fingerprint", lambda _self: "another one")
+    state["p1"] = "outdated"
     with pytest.raises(NotYetError, match="newest program"):
         check_files(context)
     share_files(context)

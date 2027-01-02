@@ -23,6 +23,9 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
+// What every config has.
+const start = `{"name": "dev1", "region": "eu-north-1", "admin_profile": "admin", `
+
 func TestWrongWordsShowHowItIsUsed(t *testing.T) {
 	useTailscale(t, "echo asked >&2; exit 1")
 	for _, arguments := range [][]string{
@@ -35,6 +38,10 @@ func TestWrongWordsShowHowItIsUsed(t *testing.T) {
 		{"files", "sometimes"},
 		{"files", "once", "-other", "a.json", "p1"},
 		{"files", "allow-full-keys", "a.json", "p1"},
+		{"wake"},
+		{"wake", "now"},
+		{"wake", "sometimes", "a.json"},
+		{"wake", "now", "a.json", "more"},
 	} {
 		var says, problems strings.Builder
 		if code := run(t.Context(), arguments, &says, &problems); code != wrongUse || !strings.Contains(problems.String(), "Ctrl-C") {
@@ -66,7 +73,7 @@ func useServer(t *testing.T, folders string) (config string) {
 		t.Fatal(err)
 	}
 	config = filepath.Join(home, "dev1.json")
-	write(t, config, `{"projects": ["p1"], "sources": {"p1": [`+
+	write(t, config, start+`"projects": ["p1"], "sources": {"p1": [`+
 		`{"place": "`+home+`/app", "shared_files": ["list"]}, {"place": "`+home+`/other", "shared_files": ["list"]}]}}`)
 	return config
 }
@@ -101,7 +108,7 @@ func TestTheWizardGetsTheSameAsJSON(t *testing.T) {
 func TestThePersonDecidesAboutTheMemory(t *testing.T) {
 	useTailscale(t, "exit 1")
 	config := filepath.Join(t.TempDir(), "dev1.json")
-	write(t, config, `{"projects": ["p1"], "sources": {"p1": [{"place": "/app", "private_files": [".env"]}]}}`)
+	write(t, config, start+`"projects": ["p1"], "sources": {"p1": [{"place": "/app", "private_files": [".env"]}]}}`)
 	memory := filepath.Join(filepath.Dir(config), "shared/dev1/p1/app/last-sync.json")
 	if err := os.MkdirAll(filepath.Dir(memory), 0o700); err != nil {
 		t.Fatal(err)
@@ -119,6 +126,36 @@ func TestThePersonDecidesAboutTheMemory(t *testing.T) {
 		text, err := os.ReadFile(memory)
 		if err != nil || code != 0 || strings.Contains(string(text), test.goes) || !strings.Contains(string(text), test.stays) {
 			t.Errorf("%s: got %d, %q and %s", test.command, code, problems.String(), text)
+		}
+	}
+}
+
+// The config is the first thing that each of them reads, so none gets as far as the real Keychain, or
+// starts a program on this Mac.
+func TestWhatChangesThisMacNeedsAConfig(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "dev1.json")
+	commands := [][]string{{"files", "start", config, "p1"}, {"files", "stop", config, "p1"}, {"files", "background", config, "p1"}}
+	for command := range wakeCommands {
+		commands = append(commands, []string{"wake", command, config})
+	}
+	for _, words := range commands {
+		var says, problems strings.Builder
+		code := run(t.Context(), words, &says, &problems)
+		if code != failed || !strings.Contains(problems.String(), "no such file") || says.Len() > 0 {
+			t.Errorf("%s: got %d, %q and %q", words[1], code, problems.String(), says.String())
+		}
+	}
+}
+
+func TestOnlyAProjectOfThisServerCanSyncInTheBackground(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	config := filepath.Join(t.TempDir(), "dev1.json")
+	write(t, config, start+`"projects": ["p1"]}`)
+	for project, expected := range map[string]string{"p1": `{"answer":"absent"}`, "p2": "there is no project p2\n"} {
+		var says, problems strings.Builder
+		run(t.Context(), []string{"files", "background", config, project}, &says, &problems)
+		if got := says.String() + problems.String(); got != expected {
+			t.Errorf("%s: got %q", project, got)
 		}
 	}
 }
