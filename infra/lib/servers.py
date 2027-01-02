@@ -8,7 +8,6 @@ from typing import Final
 
 from pydantic import BaseModel, Field
 
-from lib import server_program
 from lib.aws import (
     ResourceChange,
     RunAws,
@@ -42,10 +41,11 @@ from lib.devices import (
     read_tailnet,
 )
 from lib.door_test import possible_misuse
+from lib.go_programs import SERVER_PROGRAM
 from lib.progress import working
-from lib.project_sync import shared_list
 from lib.remote import ADMIN, open_terminal, run_on_server, send_to_server
 from lib.server_config import Server
+from lib.shared_list import shared_list
 from lib.sign_in import open_sign_in_page
 
 SETUP_PORT: Final = 22
@@ -236,7 +236,7 @@ def read_script(name: str) -> str:
 
 def setup_id(server: Server) -> str:
     """It changes with everything that a setup of this server does."""
-    described = "\0".join([server_program.fingerprint(), server.name, *server.projects])
+    described = "\0".join([SERVER_PROGRAM.fingerprint(), server.name, *server.projects])
     return hashlib.sha256(described.encode()).hexdigest()[:16]
 
 
@@ -252,7 +252,7 @@ def run_program(device: Device, what: str, *arguments: str) -> bool:
     command = ("sudo", "bash", "-euc", RUN_PROGRAM, "bash", *arguments)
     with tempfile.TemporaryDirectory() as folder:
         with working(f"Building the program for {device.name}"):
-            program = server_program.build(Path(folder))
+            program = SERVER_PROGRAM.build(Path(folder))
         with working(what), program.open("rb") as source:
             return send_to_server(device, ADMIN, command, source)
 

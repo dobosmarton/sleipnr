@@ -15,8 +15,8 @@ import (
 const (
 	// A file that was written this short ago may not be complete yet.
 	settledAfter = time.Second
-	// Stands for the contents of a file that is just being written.
-	unsettled = ""
+	// Unsettled stands for the contents of a file that is just being written.
+	Unsettled = ""
 	// What the Finder leaves in folders.
 	clutter = ".DS_Store"
 )
@@ -32,6 +32,8 @@ type Look struct {
 	Links []string `json:"links"`
 	// LeftOut are files that stay where they are, each with the reason.
 	LeftOut map[string]string `json:"left_out"`
+	// Size is that of all files together. Only the Mac needs it, for itself.
+	Size int64 `json:"-"`
 }
 
 // Watch looks at the same folder again and again. It remembers what it has read, so it only reads
@@ -57,7 +59,7 @@ func stampOf(details fs.FileInfo) stamp {
 // Look never follows a link, because it could lead anywhere.
 func (w *Watch) Look(root *os.Root, shared Folder) (Look, error) {
 	s := search{
-		root: root, shared: shared, before: w.known, now: map[string]reading{},
+		root: root, shared: shared, before: w.known, now: map[string]reading{}, oneWay: map[uint64]bool{},
 		found: Look{Files: map[string]string{}, LeftOut: map[string]string{}},
 	}
 	for _, name := range shared.Names() {
@@ -73,7 +75,9 @@ type search struct {
 	root        *os.Root
 	shared      Folder
 	before, now map[string]reading
-	found       Look
+	// Numbers of the files that only go to the server. The names of these come first.
+	oneWay map[uint64]bool
+	found  Look
 }
 
 func (s *search) lookAt(name string) error {
@@ -94,7 +98,7 @@ func (s *search) lookAt(name string) error {
 
 func (s *search) isLinked(name string) (bool, error) {
 	if name != Everything {
-		return isLinked(s.root, name)
+		return IsLinked(s.root, name)
 	}
 	// This is about the folder itself. It was opened already, and that followed the link.
 	details, err := os.Lstat(s.root.Name())
@@ -117,7 +121,7 @@ func (s *search) add(name string, entry fs.DirEntry) error {
 	switch {
 	case name == Everything || isOurs(name):
 		return nil
-	case !isPlain(name):
+	case !IsPlain(name):
 		s.found.LeftOut[strconv.QuoteToASCII(name)] = "its name has a character that isn't allowed"
 		if entry.IsDir() {
 			return fs.SkipDir
@@ -130,6 +134,10 @@ func (s *search) add(name string, entry fs.DirEntry) error {
 	if err != nil {
 		return err
 	}
+	if s.isOneWayElsewhere(name, details) {
+		s.found.LeftOut[name] = "it is the same file as one that only goes to the server"
+		return nil
+	}
 	if details.Size() > s.shared.MaxBytes(name) {
 		s.found.LeftOut[name] = "it is too large"
 		return nil
@@ -139,10 +147,22 @@ func (s *search) add(name string, entry fs.DirEntry) error {
 		return err
 	}
 	s.found.Files[name] = contents
-	if len(s.found.Files) > maxFiles {
-		return fmt.Errorf("%s shares more than %d files", s.root.Name(), maxFiles)
+	s.found.Size += details.Size()
+	if len(s.found.Files) > MaxFiles {
+		return fmt.Errorf("%s shares more than %d files", s.root.Name(), MaxFiles)
 	}
 	return nil
+}
+
+// isOneWayElsewhere finds a key that lies in a shared folder, and that the disk spells in another way
+// than the list. To macOS, both are the same file, and it must not go along as an ordinary one.
+func (s *search) isOneWayElsewhere(name string, details fs.FileInfo) bool {
+	number := stampOf(details).file
+	if s.shared.IsOneWay(name) {
+		s.oneWay[number] = true
+		return false
+	}
+	return s.oneWay[number]
 }
 
 // isOurs is about files that no project means to share.
@@ -153,13 +173,13 @@ func isOurs(name string) bool {
 
 func (s *search) fingerprint(name string, details fs.FileInfo) (string, error) {
 	if time.Since(details.ModTime()).Abs() < settledAfter {
-		return unsettled, nil
+		return Unsettled, nil
 	}
 	known, current := s.before[name], stampOf(details)
 	if known.stamp != current {
 		contents, err := fingerprint(s.root, name, details)
-		if errors.Is(err, errReplaced) {
-			return unsettled, nil
+		if errors.Is(err, ErrChanged) {
+			return Unsettled, nil
 		}
 		if err != nil {
 			return "", err

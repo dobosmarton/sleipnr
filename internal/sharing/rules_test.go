@@ -47,7 +47,7 @@ func TestWhichWayAFileMayGo(t *testing.T) {
 
 func TestANameMustBePlain(t *testing.T) {
 	for _, name := range []string{"a", "a b.md", "Näher/é.md", "日本/…", "-rf", "a..b", "~"} {
-		if !isPlain(name) {
+		if !IsPlain(name) {
 			t.Errorf("%q is refused", name)
 		}
 	}
@@ -55,7 +55,7 @@ func TestANameMustBePlain(t *testing.T) {
 		"", ".", "..", "/", "/etc/hosts", "a/", "a//b", "./a", "a/.", "../a", "a/../b", "a/..",
 		"a\n", "a\x00", "a\x1b[31m", "a\u202etxt", "a\u200b", "a\u00a0b", "a\u2028", "\xff", "a/\xff/b",
 	} {
-		if isPlain(name) {
+		if IsPlain(name) {
 			t.Errorf("%q passed", name)
 		}
 	}

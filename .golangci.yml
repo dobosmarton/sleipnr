@@ -5,15 +5,18 @@ linters:
   # The standard set finds ignored errors, unused code and common mistakes. These come on top:
   enable:
     # Mistakes
+    - bidichk # invisible characters that let code look like something else
     - bodyclose # an answer from the web that stays open
     - contextcheck
     - durationcheck # a time that is multiplied with another time
     - errorlint # an error that is compared in a way that misses wrapped ones
+    - exhaustive # a new case that a switch has forgotten
     - fatcontext # a context that grows with every round of a loop
     - gocheckcompilerdirectives # "// go:embed" looks right and does nothing
     - makezero # a list that starts with empty places, and gets more behind them
     - nilerr # an error that is found, and then left out
     - nilnesserr # an error that is found, and then another one is returned
+    - nilnil # nothing, and no error that says so
     - noctx # a request or a program that can't be stopped
     - unparam
     - wastedassign
@@ -22,7 +25,9 @@ linters:
     - forbidigo
     - gosec
     # Easy to read, and up to date
+    - dupl # almost the same code in two places
     - errname
+    - funlen
     - gocognit
     - gocritic
     - misspell
@@ -59,12 +64,22 @@ linters:
           files:
             - "**/internal/exchange/*.go"
             - "**/internal/sharing/*.go"
+            - "**/internal/wire/*.go"
           list-mode: lax
           allow:
             - github.com/dobosmarton/sleipnr/internal/sharing
+            - github.com/dobosmarton/sleipnr/internal/wire
           deny:
             - pkg: github.com/dobosmarton/sleipnr/internal/
               desc: It exchanges shared files, and has nothing to do with the other parts.
+        # A server gets nothing that is only for the Mac, and a change there must not reach it.
+        server-knows-no-mac:
+          files:
+            - "!**/internal/mac/**/*.go"
+            - "!**/cmd/sleipnr/*.go"
+          deny:
+            - pkg: github.com/dobosmarton/sleipnr/internal/mac
+              desc: It is only for the program on the Mac.
         # It looks at the others from outside. With their code, it would share their mistakes.
         check-knows-no-other-part:
           files:
@@ -74,12 +89,17 @@ linters:
               desc: A test must not use the code that it tests.
     errcheck:
       check-type-assertions: true # a wrong one stops the whole program
+    exhaustive:
+      default-signifies-exhaustive: true
     # An agent can put a link into its folders at any time.
     forbidigo:
       analyze-types: true
       forbid:
         - pattern: ^os\.(Chmod|Chtimes|Create|DirFS|Link|Mkdir|MkdirAll|Open|OpenFile|ReadDir|ReadFile|Remove|RemoveAll|Rename|Symlink|WriteFile)$
           msg: It follows links to anywhere. Use the os.Root of the folder.
+    funlen:
+      lines: 60
+      statements: 40
     gocognit:
       min-complexity: 15
     govet:
@@ -93,6 +113,12 @@ linters:
     nolintlint:
       require-explanation: true
       require-specific: true
+    revive:
+      enable-default-rules: true # a list of rules turns them off otherwise
+      rules:
+        - name: argument-limit
+          arguments: [5] # the context is one of them
+        - name: flag-parameter # a yes or no that makes two functions out of one
     staticcheck:
       checks: [all]
   exclusions:
@@ -100,7 +126,7 @@ linters:
       # Tests write made-up keys and open what they made themselves.
       - path: _test\.go
         linters: [forbidigo, gosec, noctx]
-      - path-except: internal/(exchange|sharing)/
+      - path-except: internal/(exchange|sharing|mac/filesync)/
         linters: [forbidigo]
 
 # Without this, it leaves out most of them if there are many.

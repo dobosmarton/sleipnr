@@ -1,8 +1,7 @@
 package sharing
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
+	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -54,15 +53,19 @@ func expectOnly(t *testing.T, root *os.Root, folder string, names ...string) {
 	}
 }
 
-func printOf(contents string) *string {
-	sum := sha256.Sum256([]byte(contents))
-	return new(hex.EncodeToString(sum[:]))
+func printOf(contents string) *string { return new(Fingerprint([]byte(contents))) }
+
+func TestTheFingerprintIsTheSameEverywhere(t *testing.T) {
+	// As "shasum -a 256" has it.
+	if got := Fingerprint([]byte("new")); got != "11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437" {
+		t.Errorf("got %s", got)
+	}
 }
 
 func TestReadHasTheContentsAndTheDate(t *testing.T) {
 	root := openFolder(t)
 	put(t, root, "notes/a.md", "a")
-	file, err := Read(root, "notes/a.md")
+	file, err := Read(root, "notes/a.md", MaxFileBytes)
 	if err != nil || string(file.Contents) != "a" || file.Modified != longAgo.UnixNano() {
 		t.Errorf("got %v, %v", file, err)
 	}
@@ -73,7 +76,7 @@ func TestWhatIsNoFileReadsAsEmpty(t *testing.T) {
 	put(t, root, "notes/a.md", "a")
 	link(t, root, "notes/a.md", "link")
 	for _, name := range []string{"none", "none/a.md", "notes", "notes/a.md/below", "link"} {
-		if file, err := Read(root, name); err != nil || len(file.Contents) > 0 || file.Modified != 0 {
+		if file, err := Read(root, name, MaxFileBytes); err != nil || len(file.Contents) > 0 || file.Modified != 0 {
 			t.Errorf("%s: got %v, %v", name, file, err)
 		}
 	}
@@ -83,8 +86,11 @@ func TestReadStopsAtTheLimit(t *testing.T) {
 	root := openFolder(t)
 	put(t, root, "large", "")
 	noError(t, os.Truncate(filepath.Join(root.Name(), "large"), MaxFileBytes+1))
-	if _, err := Read(root, "large"); err == nil {
-		t.Error("it was read")
+	if _, err := Read(root, "large", MaxFileBytes); !errors.Is(err, ErrChanged) {
+		t.Errorf("got %v", err)
+	}
+	if file, err := Read(root, "large", MaxOneWayBytes); err != nil || len(file.Contents) != MaxFileBytes+1 {
+		t.Errorf("got %d bytes, %v", len(file.Contents), err)
 	}
 }
 
@@ -161,6 +167,31 @@ func TestAFileThatSomebodyChangedStaysAsItIs(t *testing.T) {
 	}
 }
 
+// Your editor saves it while a large file from the other side is written next to it.
+func TestWhatSomebodySavesInTheMeantimeIsNeverLost(t *testing.T) {
+	root := openFolder(t)
+	for _, name := range []string{"old.md", "new.md"} {
+		var expected *string
+		if name == "old.md" {
+			put(t, root, name, "old")
+			expected = printOf("old")
+		}
+		saved := make(chan error, 1)
+		go func() {
+			for {
+				if drafts, err := fs.Glob(root.FS(), draftStart+"*"); err != nil || len(drafts) > 0 {
+					saved <- errors.Join(err, root.WriteFile(name, []byte("mine"), 0o600))
+					return
+				}
+			}
+		}()
+		_, err := Write(root, name, File{Contents: make([]byte, 20<<20)}, expected)
+		noError(t, err)
+		noError(t, <-saved)
+		expectContents(t, root, name, "mine")
+	}
+}
+
 func TestDelete(t *testing.T) {
 	root := openFolder(t)
 	put(t, root, "notes/a.md", "a")
@@ -176,8 +207,8 @@ func TestDelete(t *testing.T) {
 func TestAFailedWriteLeavesNothingBehind(t *testing.T) {
 	root := openFolder(t)
 	put(t, root, "folder/a", "")
-	if err := replace(root, "folder", File{Contents: []byte("new")}, newFile); err == nil {
-		t.Error("a file took the place of a folder")
+	if isDone, err := replace(root, "folder", File{Contents: []byte("new")}, newFile, nil); err != nil || isDone {
+		t.Errorf("a file took the place of a folder: %t, %v", isDone, err)
 	}
 	expectOnly(t, root, ".", "folder")
 	put(t, root, "closed/a", "old")

@@ -41,8 +41,9 @@ __pycache__/
 .coverage.*
 htmlcov/
 
-# Go. The program itself is built where it is needed.
+# Go. The wizard builds the program for this Mac in build/.
 /sleipnr-server
+/build/
 *.test
 *.out
 

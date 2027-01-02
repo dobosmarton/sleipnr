@@ -11,7 +11,12 @@ permissions:
   contents: read
 
 jobs:
-  python:
+  check:
+    name: ${{ matrix.language }}
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [go, python]
     runs-on: macos-latest
     timeout-minutes: 15
     steps:
@@ -23,4 +28,4 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: tools/*/go.sum
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: ./check python
+      - run: ./check ${{ matrix.language }}

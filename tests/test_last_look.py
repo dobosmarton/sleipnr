@@ -7,9 +7,9 @@ import pytest
 from fakes import DEV1, FakeScreen
 from lib import servers
 from lib.common import InfraError
-from lib.comparison import Result
 from lib.config_files import ConfigFiles
 from lib.devices import DeviceError
+from lib.file_sync import Result
 from lib.server_config import Source
 from steps import last_look
 from steps.context import AsleepError, Context
@@ -37,11 +37,11 @@ def all_is_saved(monkeypatch: pytest.MonkeyPatch) -> SyncEndsWith:
     """The server is awake. Returns how to let the sync end in another way."""
 
     def ends_with(result: Result) -> None:
-        monkeypatch.setattr(last_look, "sync_now", lambda *_all: {"app": result})
+        monkeypatch.setattr(last_look, "sync_now", lambda *_all: [result])
 
     monkeypatch.setattr(Context, "require_awake", lambda _self: None)
     monkeypatch.setattr(last_look, "find_unsaved_work", lambda *_all: [])
-    ends_with(Result(same=1, different=0, refused={}))
+    ends_with(Result(name="app", text="1 files are the same on both sides"))
     return ends_with
 
 
@@ -121,8 +121,8 @@ def test_a_server_that_can_not_start_does_not_stop_the_removal(
 @pytest.mark.parametrize(
     "result",
     [
-        Result(same=1, different=1, refused={}),
-        Result(same=1, different=0, refused={"run.sh": "it is a program"}),
+        Result(name="app", different=1, text="1 not yet"),
+        Result(name="app", refused={"run.sh": "it is a program"}, text="run.sh"),
     ],
     ids=["different", "refused"],
 )
@@ -131,4 +131,7 @@ def test_shared_files_that_did_not_arrive_are_named(
 ) -> None:
     all_is_saved(result)
     take_a_last_look(context)
-    assert screen.shown[-1].startswith("missing: Not everything of app is here.")
+    assert screen.shown[-1] == (
+        "missing: Not everything of app is here. What is only on the server will be "
+        f"gone: {result.text}"
+    )

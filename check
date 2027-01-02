@@ -30,8 +30,10 @@ go_unused() {
 }
 go_fuzz() {
   local file name
+  # Without the last option, Go can spend the whole minute on making one input shorter.
   grep -rHoE '^func Fuzz[A-Za-z]+' --include='*_test.go' internal | while IFS=: read -r file name; do
-    go test -run '^$' -fuzz "^${name#func }\$" -fuzztime 1m "./$(dirname "$file")" || return 1
+    go test -run '^$' -fuzz "^${name#func }\$" -fuzztime 1m -fuzzminimizetime 20x \
+      "./$(dirname "$file")" || return 1
   done
 }
 

@@ -100,7 +100,7 @@ func checkSource(branch string) error {
 // checkWriting has the reason if the agent can't write in the pull request from this branch.
 // What it writes appears under your name. Someone else can use the same name for a branch in a
 // copy of the repository, so that doesn't count.
-func checkWriting(branch string, isFromHere bool) error {
+func checkWriting(branch string, isFromHere bool) error { //nolint:revive // it is a fact to check, and doesn't switch anything
 	if !isFromHere || !strings.HasPrefix(branch, ofTheAgent) {
 		return protocol.Refuse("This pull request is not yours. You can only write in those from this "+
 			"repository's branches that start with %s.", ofTheAgent)

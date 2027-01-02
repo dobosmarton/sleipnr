@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from lib import disk_copies, servers
 from lib.disk_copies import DiskCopy, DiskCopyError, moment
 from lib.disk_restore import put_back
-from lib.project_sync import start_over
+from lib.file_sync import start_over
 from lib.screen import Screen, insist_on_name
 from lib.sync_agent import sync_agent
 

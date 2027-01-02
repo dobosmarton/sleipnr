@@ -156,7 +156,7 @@ If you gave a Git address, the wizard also asks what this Mac has for the projec
 - **Old versions stay for 30 days** in `private/shared/dev1/`, when a file here is replaced or deleted by a change on the server.
 - **Deleting** a file inside a shared folder deletes it on the other side too. If a whole shared file or folder is gone on one side, it comes back from the other. Only a key is different: if you delete your `.env` here, the server keeps its own until you delete it there.
 - **Limits:** 5,000 files and 500 MB per project, and 50 MB per file. A file that only goes to the server can have 200 MB. Leave out what can be made again: programs that were installed for the Mac don't run on the server. To share only a part of a large folder, type the way to it, such as `data/prices`.
-- **Some things never come back to the Mac:** programs, hidden files, links, and kinds of files that the shared folder didn't have before. A notification says so. Move those with Git.
+- **Some things never come back to the Mac:** programs, hidden files, links, and kinds of files that the shared folder didn't have before. A notification says so. Move those with Git. If you change such a file here too, yours isn't sent either, because it would replace the only copy of the other one.
 - **A link pauses the sync.** If a shared file or folder becomes a link on one side, nothing behind it is changed or deleted until it is a file or folder again. A notification says so.
 - **What is suggested:** files up to 1 MB, and folders up to 1 MB that don't look like a tool's cache. A project can say it itself with a [`.worktreeinclude`](https://code.claude.com/docs/en/worktrees) file, which has the same rules as `.gitignore`.
 - **It works while the Mac and the server are both awake.** It never wakes the server, and doesn't keep it awake.
@@ -235,7 +235,7 @@ The AWS account and the tailnet stay. The config files move to a backup folder i
 
 ## Single commands
 
-The wizard uses the same code as these commands. They are for daily changes, and for finding out why something doesn't work. Start each with `uv run infra/`, and give it a config file, as in `uv run infra/server.py plan private/dev1.json`. `tailnet.py` takes `private/dev1.tailnet.json`.
+The wizard uses the same code as these commands. They are for daily changes, and for finding out why something doesn't work. Start each with `uv run infra/`, and give it a config file, as in `uv run infra/server.py plan private/dev1.json`. Those with `go run` are complete as they are: start them in the root of this repository. `tailnet.py` takes `private/dev1.tailnet.json`.
 
 | Command | What it does | Changes something? |
 |---|---|---|
@@ -248,8 +248,9 @@ The wizard uses the same code as these commands. They are for daily changes, and
 | `server.py start` | Starts a paused server | Yes, and AWS charges for it |
 | `server.py stop` | Pauses the server and closes everything that runs on it | Yes |
 | `server.py shell` | Opens a terminal on the server, as `p1` or as `ubuntu`: `server.py shell private/dev1.json p1`. As `p1` you are in the project's network, so its `localhost` works. Plain `ssh` doesn't do that, and stops working after the server was built again | No |
-| `files.py once` | Syncs a project's shared files now, and says what is the same: `files.py once private/dev1.json p1` | Yes, the shared files |
-| `files.py watch` | Goes on doing that until Ctrl-C. macOS runs this in the background | Yes, the shared files |
+| `go run ./cmd/sleipnr files once` | Syncs a project's shared files now, and says what is the same: `go run ./cmd/sleipnr files once private/dev1.json p1` | Yes, the shared files |
+| `go run ./cmd/sleipnr files compare` | Only says what is the same | No |
+| `go run ./cmd/sleipnr files watch` | Goes on syncing until Ctrl-C. macOS runs this in the background | Yes, the shared files |
 | `wake.py plan` | Shows what AWS would change for waking the server | No. It makes a draft in AWS and deletes it again |
 | `wake.py apply` | Creates or updates the wake function in AWS | Yes |
 | `wake.py renew` | The same with a new secret. The old one stops working | Yes |
@@ -302,7 +303,8 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | Place | What is there |
 |---|---|
 | [`wizard.py`](wizard.py), [`steps/`](steps/) | The wizard, and its steps grouped by what they set up |
-| [`server.py`](server.py), [`tailnet.py`](tailnet.py), [`wake.py`](wake.py), [`files.py`](files.py) | The single commands |
+| [`server.py`](server.py), [`tailnet.py`](tailnet.py), [`wake.py`](wake.py) | The single commands |
+| [`sleipnr`](../cmd/sleipnr) | The program for the Mac, which will take over more of this folder. So far, it syncs shared files. The wizard builds it with Go in `build/` |
 | [`lib/`](lib/) | What the wizard and the commands share, one job per file |
 | [`aws/server.yaml`](aws/server.yaml) | The network, firewall, server and disk, and the first-boot script |
 | [`aws/wake.yaml`](aws/wake.yaml), [`aws/wake_function.py`](aws/wake_function.py) | The function that wakes the server, and its address |
@@ -319,6 +321,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/github.sh`](scripts/github.sh) | Runs on the server: says which repositories on GitHub a project may use, and saves a key for one of them |
 | [`scripts/look_at_keys.sh`](scripts/look_at_keys.sh) | Runs on the server: tells the wizard whether these keys still work |
 | [`sleipnr-server`](../cmd/sleipnr-server) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.go`](../internal/gate/rules.go) says what they may do. The Mac builds it with Go |
+| [`internal/mac/filesync`](../internal/mac/filesync) | Keeps shared files the same on the Mac and on the server. It is a part of that program, and decides what may come back to the Mac |
 | [`internal/exchange`](../internal/exchange) | Runs on the server, in the project's account: reads and writes its shared files. It is a part of the same program, and so is `file-door`, the only thing a project's file account can do, which is to reach that exchange |
 | [`internal/setup`](../internal/setup) | Runs on the server: installs the software and prepares the accounts. It is a part of the same program, which the Mac sends there for each setup. [`files`](../internal/setup/files) has the settings that the server gets |
 | [`internal/check`](../internal/check) | Runs on the server: the tests. They are a part of that program too. `server.py check` sends it there each time and deletes it afterwards |
@@ -368,7 +371,7 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | `The key for … : …` | The reason is behind it. Run `./sleipnr setup`, which asks for a [new key](#keys-for-github) |
 | `The key was not saved, because it doesn't open …` | On GitHub, the key needs **Only select repositories** with this repository. You can change that without making a new key. If an organization owns the repository, somebody there may have to approve the key first |
 | `The key is saved, but … doesn't reach …` | GitHub accepts the key, but the way through the gatekeeper is broken. The rest of the message is what Git said. Run `server.py check` |
-| A shared file doesn't arrive | Run `uv run infra/files.py once private/dev1.json p1` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-files.log`. After moving this folder or the project's, run `./sleipnr files` again |
+| A shared file doesn't arrive | Run `go run ./cmd/sleipnr files once private/dev1.json p1` and read its answer. Errors from the background are in `~/Library/Logs/sleipnr-files.log`. After moving this folder or the project's, run `./sleipnr files` again |
 | `… stays on the server, because …` | The Mac doesn't take programs or new kinds of files. If you want it, move it with Git |
 | `… file account does not refuse this: …` | The account can do more than it should, so it didn't get access without your confirmation. Run `./sleipnr setup` again. If it stays, don't work around it |
 | `Your code` is not done any more | Its folder on the server was renamed or deleted. `setup` would bring it again from the Mac. If you don't want that, take it out of `sources` in `private/dev1.json` |

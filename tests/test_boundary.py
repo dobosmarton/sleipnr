@@ -4,7 +4,7 @@ import re
 from typing import Final
 
 from fakes import INFRA
-from lib.server_program import sources
+from lib.go_programs import SERVER_PROGRAM
 
 NEEDED_WITHOUT_ANY_PROJECT: Final = {"tailscale", "git", "rex", "claude-code"}
 # In a script, and in Go.
@@ -12,7 +12,7 @@ INSTALL: Final = re.compile(r'apt-get install (.+)|aptGet\(.*"install", (.+)\)')
 CODE_FOR_THE_SERVER: Final = [
     INFRA / "aws/server.yaml",
     *(INFRA / "scripts").glob("*.sh"),
-    *(file for file in sources() if file.suffix == ".go"),
+    *(file for file in SERVER_PROGRAM.sources() if file.suffix == ".go"),
 ]
 
 

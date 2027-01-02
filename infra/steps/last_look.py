@@ -1,12 +1,11 @@
 """What exists only on a server, shown and fetched before the server is deleted."""
 
-from collections.abc import Mapping
+from collections.abc import Iterable
 
 from lib import servers
 from lib.common import InfraError
-from lib.comparison import Result, describe
+from lib.file_sync import Result, sync_now
 from lib.progress import working
-from lib.project_sync import sync_now
 from lib.server_config import Server
 from lib.unsaved_work import find_unsaved_work
 
@@ -80,12 +79,12 @@ def fetch_last_changes(context: Context, project: str) -> None:
         show_what_is_left(context, results)
 
 
-def show_what_is_left(context: Context, results: Mapping[str, Result]) -> None:
-    for folder, result in results.items():
+def show_what_is_left(context: Context, results: Iterable[Result]) -> None:
+    for result in results:
         if result.different or result.refused:
             context.screen.missing(
-                f"Not everything of {folder} is here. What is only on the server will "
-                f"be gone: {describe(result)}"
+                f"Not everything of {result.name} is here. What is only on the server will "
+                f"be gone: {result.text}"
             )
         else:
-            context.screen.done(f"The shared files of {folder} are all here")
+            context.screen.done(f"The shared files of {result.name} are all here")

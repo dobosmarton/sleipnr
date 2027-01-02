@@ -4,7 +4,7 @@ from collections.abc import Iterable
 from typing import Final
 
 from lib.common import ConfigError
-from lib.project_sync import store_of
+from lib.file_sync import allow_full_keys
 from lib.server_config import Server, Source
 from lib.sources import folder_name
 
@@ -71,5 +71,5 @@ def _choose_files(context: Context, project: str, old: Source) -> Source:
     account = context.server().account_of(project)
     new = choose_shared_files(context.screen, old, account)
     # You saw which keys are sent, so a full one is no accident now.
-    store_of(context.files, project, new).allow_full_keys()
+    allow_full_keys(context.files, project, new)
     return new

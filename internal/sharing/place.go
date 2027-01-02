@@ -16,27 +16,28 @@ import (
 // This file makes sure that a name leads to the file that it means. An agent works in the same
 // folders, and can put something else there at any time.
 
-// errReplaced is for a file that gave way to something else between a look at it and its opening.
-var errReplaced = errors.New("it was replaced just now")
+// ErrChanged is for a file that no look would have found like this. Somebody has changed it since
+// then, so it is left alone until the next one.
+var ErrChanged = errors.New("it changed since the last look")
 
 // checkPlace has an error if the file doesn't belong there. No folder on the way may be a link to
 // somewhere else.
 func checkPlace(root *os.Root, name string) error {
-	if !isPlain(name) {
+	if !IsPlain(name) {
 		return errors.New("a shared file has a name that isn't allowed")
 	}
-	isBehindLink, err := isLinked(root, path.Dir(name))
+	isBehindLink, err := IsLinked(root, path.Dir(name))
 	if err != nil {
 		return err
 	}
 	if isBehindLink {
-		return fmt.Errorf("%s is behind a link", name)
+		return fmt.Errorf("%s is behind a link: %w", name, ErrChanged)
 	}
 	return nil
 }
 
-// isLinked says whether this is a link, or one of the folders on the way is.
-func isLinked(root *os.Root, name string) (bool, error) {
+// IsLinked says whether this is a link, or one of the folders on the way is.
+func IsLinked(root *os.Root, name string) (bool, error) {
 	parts := strings.Split(name, "/")
 	for count := range parts {
 		details, err := root.Lstat(path.Join(parts[:count+1]...))
@@ -58,7 +59,7 @@ func isNotThere(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
 }
 
-// openSame opens the ordinary file that was seen there, or has [errReplaced]. What is there now
+// openSame opens the ordinary file that was seen there, or has [ErrChanged]. What is there now
 // could be a link to another file.
 func openSame(root *os.Root, name string, seen fs.FileInfo) (*os.File, error) {
 	// A pipe would make this wait forever without O_NONBLOCK. To files it means nothing.
@@ -68,7 +69,7 @@ func openSame(root *os.Root, name string, seen fs.FileInfo) (*os.File, error) {
 	}
 	now, err := file.Stat()
 	if err == nil && !os.SameFile(seen, now) {
-		err = fmt.Errorf("%s: %w", name, errReplaced)
+		err = fmt.Errorf("%s: %w", name, ErrChanged)
 	}
 	if err != nil {
 		return nil, errors.Join(err, file.Close())
@@ -76,7 +77,13 @@ func openSame(root *os.Root, name string, seen fs.FileInfo) (*os.File, error) {
 	return file, nil
 }
 
-// fingerprint is the SHA-256 of the contents.
+// Fingerprint is the SHA-256 of the contents.
+func Fingerprint(contents []byte) string {
+	sum := sha256.Sum256(contents)
+	return hex.EncodeToString(sum[:])
+}
+
+// fingerprint is that of a file, without having all of it in memory.
 func fingerprint(root *os.Root, name string, seen fs.FileInfo) (_ string, err error) {
 	file, err := openSame(root, name, seen)
 	if err != nil {

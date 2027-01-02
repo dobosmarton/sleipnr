@@ -13,7 +13,6 @@ from typing import Final
 
 from lib.common import file_account
 from lib.devices import Device
-from lib.file_account import GREETING
 from lib.remote import (
     confirm_in_browser,
     known_hosts_of,
@@ -23,6 +22,8 @@ from lib.remote import (
 
 TRY_FOR_SECONDS: Final = 30
 SAID_BY_A_SHELL: Final = "a shell is open"
+# What the account says first. The Go code has it in internal/wire.
+GREETING: Final = '{"sleipnr": "shared files"}'
 # Something on the server itself that always listens: it looks up names there.
 ON_THE_SERVER: Final = "127.0.0.53:53"
 

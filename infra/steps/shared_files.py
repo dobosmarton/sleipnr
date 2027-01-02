@@ -5,17 +5,17 @@ from typing import Final
 
 from lib import servers
 from lib.common import InfraError, wait_until
-from lib.comparison import describe
 from lib.devices import online_server, read_tailnet
 from lib.door_test import possible_misuse
 from lib.facts import Facts
+from lib.file_sync import compare_now, sync_now
 from lib.launch_agent import LaunchAgent
 from lib.progress import working
-from lib.project_sync import compare_now, shared_list, sync_now
 from lib.screen import insist
 from lib.server_config import Server
+from lib.shared_list import shared_list
 from lib.step import NotYetError, Step, below_each_other
-from lib.sync_agent import sync_agent
+from lib.sync_agent import start_syncing, sync_agent
 
 from steps.context import Context
 from steps.network import trust_only
@@ -40,18 +40,15 @@ def check_files(context: Context) -> str:
     if {*projects} != tested:
         raise NotYetError("This Mac may not exchange files in the background yet.")
     if not all(agent_of(context, project).is_installed() for project in projects):
-        raise NotYetError("The program that does this isn't running on this Mac.")
+        raise NotYetError("The newest program for this isn't running on this Mac.")
     return below_each_other(compared(context, project) for project in projects)
 
 
 def compared(context: Context, project: str) -> str:
     results = compare_now(context.files, project)
-    if any(result.different for result in results.values()):
+    if any(result.different for result in results):
         raise NotYetError(f"Not all files of {project} are the same yet.")
-    return ", ".join(
-        f"{folder} in {project}: {describe(result)}"
-        for folder, result in results.items()
-    )
+    return ", ".join(f"{one.name} in {project}: {one.text}" for one in results)
 
 
 def projects_with_older_list(facts: Facts, server: Server) -> list[str]:
@@ -100,7 +97,7 @@ def share_files(context: Context) -> None:
         if project not in context.tailnet().tested_file_accounts:
             test_file_account(context, project)
         sync_all(context, project)
-        agent_of(context, project).install()
+        start_syncing(agent_of(context, project))
 
 
 def test_file_account(context: Context, project: str) -> None:
@@ -126,7 +123,7 @@ def test_file_account(context: Context, project: str) -> None:
 def sync_all(context: Context, project: str) -> None:
     def is_same() -> bool:
         results = sync_now(context.files, project, context.screen.say)
-        return not any(result.different for result in results.values())
+        return not any(result.different for result in results)
 
     wait_until(f"the files of {project}", is_same, SETTLES_WITHIN_MINUTES)
 

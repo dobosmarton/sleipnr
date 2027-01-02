@@ -33,7 +33,7 @@ class ConfigFiles:
 
     @property
     def shared_folder(self) -> Path:
-        """What sync_store.py keeps: the last sync, and old versions of your files."""
+        """What internal/mac/memory keeps: the last sync, and old versions of your files."""
         return self.folder / "shared" / self.name
 
     def server(self) -> Server:

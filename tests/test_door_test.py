@@ -2,6 +2,7 @@
 
 import subprocess
 from collections.abc import Sequence
+from pathlib import Path
 
 import pytest
 from fakes import device
@@ -28,6 +29,15 @@ def use_answers(monkeypatch: pytest.MonkeyPatch, answers: dict[str, str]) -> Non
 
     monkeypatch.setattr(door_test, "send_to_server", lambda *_all: True)
     monkeypatch.setattr("lib.door_test.subprocess.run", run)
+
+
+def test_the_real_program_says_this_first(go_program: Path, tmp_path: Path) -> None:
+    """Otherwise every new server would fail the tests."""
+    places = (str(tmp_path), str(tmp_path / "list.json"))
+    command = [str(go_program), "exchange-files", *places]
+    said = subprocess.run(command, input=b"", stdout=subprocess.PIPE, check=False)
+    assert said.stdout.decode() == GREETING
+    assert door_test.GREETING in GREETING
 
 
 def test_a_server_that_refuses_all_passes(monkeypatch: pytest.MonkeyPatch) -> None:

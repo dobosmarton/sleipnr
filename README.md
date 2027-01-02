@@ -90,7 +90,7 @@ This walks you through everything, one step at a time, and does most of it itsel
 
 You need [uv](https://docs.astral.sh/uv/) and [Go](https://go.dev/doc/install). They get everything else.
 
-Sleipnr is moving from Python to Go, one part at a time. What runs on a server came first: `./sleipnr setup` builds it on your Mac and sends it there.
+Sleipnr is moving from Python to Go, one part at a time. What runs on a server came first: `./sleipnr setup` builds it on your Mac and sends it there. The sync of shared files followed: the same command builds its program for your Mac in `build/`.
 
 ```bash
 ./check        # every check, all at the same time

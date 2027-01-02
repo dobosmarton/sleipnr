@@ -201,7 +201,6 @@ class TestOnlyAFile:
         screen.answers = [f"'{loose}/.env' '{loose}/start.sh'"]
         chosen = choose_shared_files(screen, Source(place=ADDRESS), None)
         assert shared(chosen) == ([".env", "start.sh"], [])
-        assert not chosen.shared.may_come_back("start.sh")
 
     def test_a_no_shares_nothing(self, screen: FakeScreen, loose: Path) -> None:
         screen.says_yes = False

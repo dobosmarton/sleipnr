@@ -17,8 +17,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # On the same kind of computer as a server. A few Python tests ask macOS itself, and are left
-  # out here: check-on-mac.yml runs them.
+  # On the same kind of computer as a server. A few tests ask macOS itself, and are left out
+  # here: check-on-mac.yml runs them.
   check:
     name: ${{ matrix.language }}
     strategy:

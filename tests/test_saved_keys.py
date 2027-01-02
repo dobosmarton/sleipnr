@@ -6,8 +6,8 @@ from pathlib import Path
 
 from fakes import FakeApi, open_repository
 from lib.common import parse
+from lib.go_programs import ROOT
 from lib.key_store import NO_KEY_YET, SavedKey
-from lib.server_program import ROOT
 
 KEY = "github_pat_made_up"
 NOWHERE = "http://127.0.0.1:1"

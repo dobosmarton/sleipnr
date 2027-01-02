@@ -14,26 +14,28 @@ const (
 	MaxFileBytes = 50 << 20
 	// MaxOneWayBytes is for a file that only goes to the server.
 	MaxOneWayBytes = 200 << 20
-	maxFiles       = 5_000
+	// MaxFiles is for all shared files of one folder together.
+	MaxFiles = 5_000
 )
 
 // MayReachServer says whether the server may get this file, or change it.
-func (f Folder) MayReachServer(path string) bool { return f.isOneWay(path) || f.MayComeBack(path) }
+func (f Folder) MayReachServer(path string) bool { return f.IsOneWay(path) || f.MayComeBack(path) }
 
 // MayComeBack is never true for hidden files, because they are keys and the settings of tools.
 func (f Folder) MayComeBack(path string) bool {
-	return isPlain(path) && IsPartOf(path, f.BothWays) && !isHidden(path) && !f.isOneWay(path)
+	return IsPlain(path) && IsPartOf(path, f.BothWays) && !IsHidden(path) && !f.IsOneWay(path)
 }
 
 // MaxBytes is how large this file may be.
 func (f Folder) MaxBytes(path string) int64 {
-	if f.isOneWay(path) {
+	if f.IsOneWay(path) {
 		return MaxOneWayBytes
 	}
 	return MaxFileBytes
 }
 
-func (f Folder) isOneWay(path string) bool { return isPlain(path) && IsPartOf(path, f.ToServer) }
+// IsOneWay says whether only the Mac may change this file.
+func (f Folder) IsOneWay(path string) bool { return IsPlain(path) && IsPartOf(path, f.ToServer) }
 
 // IsPartOf says whether a path is one of these names, or below one.
 func IsPartOf(path string, names []string) bool {
@@ -42,12 +44,13 @@ func IsPartOf(path string, names []string) bool {
 	})
 }
 
-// isPlain is true if it leads to a place below the folder, and has no character that could
+// IsPlain is true if it leads to a place below the folder, and has no character that could
 // deceive you.
-func isPlain(path string) bool {
+func IsPlain(path string) bool {
 	return fs.ValidPath(path) && path != Everything && !strings.ContainsFunc(path, isInvisible)
 }
 
 func isInvisible(character rune) bool { return !unicode.IsPrint(character) }
 
-func isHidden(path string) bool { return strings.HasPrefix(path, ".") || strings.Contains(path, "/.") }
+// IsHidden is also true for everything in a hidden folder.
+func IsHidden(path string) bool { return strings.HasPrefix(path, ".") || strings.Contains(path, "/.") }

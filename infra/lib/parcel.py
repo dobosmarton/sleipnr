@@ -2,7 +2,7 @@
 
 The history travels as a Git bundle, so the server needs no key for the repository, and
 the settings of the repository on this Mac stay here. Those can hold a token. What Git
-ignores stays here too. project_sync.py brings the part of it that you share.
+ignores stays here too. file_sync.py brings the part of it that you share.
 """
 
 import tarfile

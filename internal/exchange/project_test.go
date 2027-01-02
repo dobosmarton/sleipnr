@@ -9,13 +9,15 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/dobosmarton/sleipnr/internal/wire"
 )
 
-func look(t *testing.T, home string) map[string]folder {
+func look(t *testing.T, home string) map[string]wire.Folder {
 	t.Helper()
 	answer, err := ask(home, `{"do":"look"}`+"\n")
 	noError(t, err)
-	var found looked
+	var found wire.Looked
 	noError(t, json.Unmarshal([]byte(answer), &found))
 	return found.Folders
 }

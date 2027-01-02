@@ -12,6 +12,7 @@ from typing import Final
 
 from lib.git import listed
 from lib.shared_folder import (
+    MAX_BYTES_HERE,
     MAX_FILE_BYTES,
     MAX_FILES,
     MAX_ONE_WAY_BYTES,
@@ -19,7 +20,6 @@ from lib.shared_folder import (
     is_plain,
 )
 from lib.sources import Ignored
-from lib.transfer import MAX_BYTES_HERE
 
 # A project can say itself what a second copy of it needs. Some coding agents read this
 # file too. It has the same rules as .gitignore.

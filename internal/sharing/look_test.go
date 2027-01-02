@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -40,6 +41,9 @@ func TestLookFindsOnlyWhatIsShared(t *testing.T) {
 	expectFiles(t, found, ".env", "keys/.hidden", "keys/one", "list.yaml", "notes/a.md", "notes/deep/b.md")
 	if found.Files["notes/a.md"] != *printOf("notes/a.md") {
 		t.Errorf("got %q", found.Files["notes/a.md"])
+	}
+	if size := len(".envkeys/.hiddenkeys/onelist.yamlnotes/a.mdnotes/deep/b.md"); found.Size != int64(size) {
+		t.Errorf("all together have %d bytes", found.Size)
 	}
 	if len(found.Missing)+len(found.Links)+len(found.LeftOut) > 0 {
 		t.Errorf("got %+v", found)
@@ -113,6 +117,20 @@ func TestATooLargeFileStaysWhereItIs(t *testing.T) {
 	}
 }
 
+// macOS finds a key under every spelling of its name. Two names for one file are the same case, and
+// they also exist where upper and lower case are told apart.
+func TestAKeyIsNotSharedUnderAnotherName(t *testing.T) {
+	root := openFolder(t)
+	put(t, root, "notes/Secret.md", "key")
+	put(t, root, "notes/a.md", "a")
+	noError(t, root.Link("notes/Secret.md", "notes/other.md"))
+	found := look(t, root, Folder{ToServer: []string{"notes/Secret.md"}, BothWays: []string{"notes"}})
+	expectFiles(t, found, "notes/Secret.md", "notes/a.md")
+	if reason := found.LeftOut["notes/other.md"]; !strings.Contains(reason, "the same file") {
+		t.Errorf("got %v", found.LeftOut)
+	}
+}
+
 func TestAStrangeNameIsLeftOutAndShownSafely(t *testing.T) {
 	root := openFolder(t)
 	put(t, root, "notes/a\x1b[31m.md", "")
@@ -180,10 +198,10 @@ func TestAFolderThatCanNotBeReadIsAnError(t *testing.T) {
 func TestTooManyFilesAreAnError(t *testing.T) {
 	root := openFolder(t)
 	noError(t, root.Mkdir("notes", 0o700))
-	for number := range maxFiles {
+	for number := range MaxFiles {
 		noError(t, root.WriteFile("notes/"+strconv.Itoa(number), nil, 0o600))
 	}
-	if found := look(t, root, app); len(found.Files) != maxFiles {
+	if found := look(t, root, app); len(found.Files) != MaxFiles {
 		t.Errorf("found %d", len(found.Files))
 	}
 	put(t, root, "notes/one-more", "")

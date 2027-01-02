@@ -1,7 +1,9 @@
 package exchange
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -226,4 +228,50 @@ func TestAFolderThatIsGoneIsNotMadeAgain(t *testing.T) {
 	if _, err := os.Lstat(filepath.Join(home, "work/new")); err == nil {
 		t.Error("it is there now")
 	}
+}
+
+func TestWhatBreaksOffIsAnError(t *testing.T) {
+	home := home(t, appOnly)
+	for _, requests := range []string{
+		`{"do":"look"}`,
+		`{"do":"look"`,
+		"\n",
+		"[]\n",
+		"{\"do\":\"\xff\"}\n",
+		`{"do":"put","folder":"app","name":"notes/a.md","size":3,"modified":0}` + "\nne",
+		`{"do":"put","folder":"app","name":"notes/a.md","size":3,"modified":0}` + "\n",
+	} {
+		if got, err := ask(home, requests); err == nil || errors.Is(err, io.EOF) || got != "" {
+			t.Errorf("%q: got %q, %v", requests, got, err)
+		}
+	}
+	expectContents(t, home+"/work/app/notes/a.md", "a")
+}
+
+func TestALineHasItsLimit(t *testing.T) {
+	home := home(t, `{}`)
+	start, end := `{"do":"look","name":"`, `"}`+"\n"
+	longest := start + strings.Repeat("x", 4<<20-len(start)-len(end)) + end
+	expectAnswer(t, home, longest, `{"folders":{}}`+"\n")
+	expectRefusal(t, home, "{ "+longest[1:], "too long")
+}
+
+func TestAnAnswerSaysNothingAsAnEmptyList(t *testing.T) {
+	home := home(t, `{"app": {"to_server": [], "both_ways": []}}`)
+	write(t, home+"/work/app/.git/sleipnr-id", "1")
+	expectAnswer(t, home, `{"do":"look"}`+"\n", `{"folders":{"app":{"id":"1","to_server":[],"both_ways":[],`+
+		`"files":{},"missing":[],"links":[],"left_out":{}}}}`+"\n")
+}
+
+// An agent can make a link in a shared folder at any time.
+func TestALinkOnTheWayOnlyStopsWhatIsBehindIt(t *testing.T) {
+	home := home(t, appOnly)
+	noError(t, os.Symlink(filepath.Join(home, "work"), filepath.Join(home, "work/app/notes/link")))
+	expectAnswer(t, home,
+		`{"do":"put","folder":"app","name":"notes/link/new","size":1,"modified":0}`+"\nx"+
+			`{"do":"delete","folder":"app","name":"notes/link/app/kept.txt","expected":"1"}`+"\n"+
+			`{"do":"put","folder":"app","name":"notes/b.md","size":1,"modified":0}`+"\nb",
+		`{"done":false}`+"\n"+`{"done":false}`+"\n"+`{"done":true}`+"\n")
+	expectRefusal(t, home, `{"do":"get","folder":"app","name":"notes/link/app/kept.txt"}`+"\n", "behind a link")
+	expectNoFileBeside(t, home, ".bashrc", "list.json", "work/app/")
 }

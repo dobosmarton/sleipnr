@@ -19,17 +19,19 @@ func TestNothingGoesThroughALink(t *testing.T) {
 	for _, name := range []string{
 		"near/a.md", "near/new", "near/deep/new", "far/a.md", "far/new", "up/new", "deep/near/a.md", "deep/near/new",
 	} {
-		if file, err := Read(root, name); err == nil {
-			t.Errorf("read %s: got %v", name, file)
+		if file, err := Read(root, name, MaxFileBytes); !errors.Is(err, ErrChanged) {
+			t.Errorf("read %s: got %v, %v", name, file, err)
 		}
 		for what, change := range changes {
 			for _, expected := range []*string{nil, printOf("a")} {
-				if isDone, err := change(root, name, expected); err == nil {
-					t.Errorf("%s %s: got %t", what, name, isDone)
+				// An agent can make a link at any time. It must not stop the sync of all others.
+				if isDone, err := change(root, name, expected); err != nil || isDone {
+					t.Errorf("%s %s: got %t, %v", what, name, isDone, err)
 				}
 			}
 		}
 	}
+	expectContents(t, root, "real/a.md", "a")
 	expectOnly(t, root, "real", "a.md")
 	expectOnly(t, other, ".", "a.md")
 }
@@ -37,7 +39,7 @@ func TestNothingGoesThroughALink(t *testing.T) {
 func TestABadNameIsRefusedEverywhere(t *testing.T) {
 	root := openFolder(t)
 	for _, name := range []string{"", ".", "..", "../a", "/etc/hosts", "a\n"} {
-		if _, err := Read(root, name); err == nil {
+		if _, err := Read(root, name, MaxFileBytes); err == nil {
 			t.Errorf("%q was read", name)
 		}
 		for what, change := range changes {
@@ -62,11 +64,11 @@ func TestAFileIsOnlyOpenedIfNobodyReplacedIt(t *testing.T) {
 		noError(t, err)
 		noError(t, root.Rename("a.md", "before")) // so that no new file gets its number
 		replace()
-		if contents, err := fingerprint(root, "a.md", seen); !errors.Is(err, errReplaced) {
+		if contents, err := fingerprint(root, "a.md", seen); !errors.Is(err, ErrChanged) {
 			t.Errorf("%s: got %q, %v", name, contents, err)
 		}
 		s := search{root: root, now: map[string]reading{}}
-		if contents, err := s.fingerprint("a.md", seen); contents != unsettled || err != nil || len(s.now) > 0 {
+		if contents, err := s.fingerprint("a.md", seen); contents != Unsettled || err != nil || len(s.now) > 0 {
 			t.Errorf("%s: a look has %q, %v and remembers %v", name, contents, err, s.now)
 		}
 		noError(t, root.RemoveAll("a.md"))

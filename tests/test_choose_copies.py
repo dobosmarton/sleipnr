@@ -32,8 +32,6 @@ def test_you_can_say_which(screen: FakeScreen, source: Source) -> None:
     screen.answers = ["marked", "data/deep"]
     chosen = choose_shared_files(screen, source, None)
     assert (chosen.copied_files, chosen.shared_files) == (["data/deep"], ["data"])
-    assert not chosen.shared.may_come_back("data/deep/part")
-    assert chosen.shared.may_come_back("data/table")
 
 
 def test_enter_keeps_it_the_next_time(screen: FakeScreen, source: Source) -> None:

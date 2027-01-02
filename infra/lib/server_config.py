@@ -82,9 +82,8 @@ class Source(BaseModel):
 
     @property
     def shared(self) -> Shared:
-        copies = tuple(self.copied_files)
-        to_server = (*self.private_files, *copies)
-        return Shared(to_server, tuple(self.shared_files), copies)
+        to_server = (*self.private_files, *self.copied_files)
+        return Shared(to_server, tuple(self.shared_files))
 
 
 class Server(BaseModel):

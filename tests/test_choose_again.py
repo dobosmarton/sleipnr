@@ -46,6 +46,17 @@ def test_only_this_code_changes(
     assert context.server().sources["p1"] == [OTHER, changed]
 
 
+def test_after_you_saw_which_keys_go_the_full_ones_may_go(
+    context: Context, screen: FakeScreen
+) -> None:
+    memory = context.files.shared_folder / "p1/app/last-sync.json"
+    memory.parent.mkdir(parents=True)
+    memory.write_text('{"stand_ins": [".env"]}')
+    screen.answers = ["2", ".env"]
+    choose_again(context)
+    assert '"stand_ins": []' in memory.read_text()
+
+
 def test_a_folder_next_to_the_code_is_added(
     context: Context, screen: FakeScreen, app: Source, tmp_path: Path
 ) -> None:

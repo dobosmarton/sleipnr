@@ -6,14 +6,15 @@ from pathlib import Path
 
 import pytest
 from fakes import DEV1, FakeScreen, config_with, device, tailnet_with
-from lib import launch_agent, servers
+from lib import common, launch_agent, servers
 from lib.common import InfraError
-from lib.comparison import Result
 from lib.config_files import ConfigFiles
 from lib.facts import Facts
-from lib.project_sync import shared_list
+from lib.file_sync import Result
+from lib.go_programs import GoProgram
 from lib.screen import StoppedError
 from lib.server_config import Server, Source
+from lib.shared_list import shared_list
 from lib.step import NotYetError
 from lib.tailnet_rules import closed_policy
 from lib.tailscale_api import Plan
@@ -21,7 +22,7 @@ from steps import network, shared_files
 from steps.context import Context
 from steps.shared_files import check_files, share_files
 
-SAME = {"app": Result(same=2, different=0, refused={})}
+SAME = [Result(name="app", text="2 files are the same on both sides")]
 SHARING = DEV1.model_copy(
     update={"sources": {"p1": [Source(place="/app", private_files=[".env"])]}}
 )
@@ -55,6 +56,7 @@ def did(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str]:
     tailnet = tailnet_with(device("dev1", ["tag:server"]))
     monkeypatch.setattr(launch_agent, "AGENTS", tmp_path / "agents")
     monkeypatch.setattr(launch_agent, "launchctl", lambda *_all: True)
+    monkeypatch.setattr(GoProgram, "build", note("build", None))
     monkeypatch.setattr(shared_files, "read_tailnet", lambda: tailnet)
     monkeypatch.setattr(servers, "share", note("list", None))
     monkeypatch.setattr(servers, "restart_tailscale", note("restart", None))
@@ -93,7 +95,7 @@ def test_on_a_new_server_the_rule_comes_only_after_the_test(
     with pytest.raises(NotYetError):
         check_files(context)
     share_files(context)
-    assert did == ["list", "restart", "test", "rule", "sync"]
+    assert did == ["list", "restart", "test", "rule", "sync", "build"]
     use_facts(monkeypatch, facts_of(SHARING))
     assert check_files(context) == "app in p1: 2 files are the same on both sides"
 
@@ -128,7 +130,7 @@ def test_a_server_without_the_limits_is_tested_again(
     trust(context)
     use_facts(monkeypatch, facts_of(SHARING) - {"tailscale limited"})
     share_files(context)
-    assert did == ["rule", "restart", "test", "rule", "sync"]
+    assert did == ["rule", "restart", "test", "rule", "sync", "build"]
 
 
 def test_after_you_share_nothing_the_program_goes_and_the_server_knows(
@@ -158,13 +160,41 @@ def test_a_server_that_never_shared_anything_needs_nothing(
 
 
 @pytest.mark.usefixtures("did")
+def test_it_syncs_until_both_sides_are_the_same(
+    context: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    answers = [[Result(name="app", different=1, text="1 not yet")], SAME]
+    monkeypatch.setattr(common, "LOOK_EVERY_SECONDS", 0)
+    monkeypatch.setattr(shared_files, "sync_now", lambda *_all: answers.pop(0))
+    trust(context)
+    use_facts(monkeypatch, facts_of(SHARING))
+    share_files(context)
+    assert answers == []
+
+
+@pytest.mark.usefixtures("did")
+def test_a_program_with_older_code_is_not_done(
+    context: Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    trust(context)
+    use_facts(monkeypatch, facts_of(SHARING))
+    share_files(context)
+    check_files(context)
+    monkeypatch.setattr(GoProgram, "fingerprint", lambda _self: "another one")
+    with pytest.raises(NotYetError, match="newest program"):
+        check_files(context)
+    share_files(context)
+    check_files(context)
+
+
+@pytest.mark.usefixtures("did")
 def test_files_that_differ_are_not_done(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     trust(context)
     use_facts(monkeypatch, facts_of(SHARING))
     share_files(context)
-    differ = {"app": Result(same=1, different=1, refused={})}
+    differ = [Result(name="app", different=1, text="1 not yet")]
     monkeypatch.setattr(shared_files, "compare_now", lambda *_all: differ)
     with pytest.raises(NotYetError, match="Not all files"):
         check_files(context)

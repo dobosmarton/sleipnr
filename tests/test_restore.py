@@ -9,9 +9,7 @@ from lib import common, launch_agent, servers
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
 from lib.disk_copies import DiskCopyError
-from lib.project_sync import store_of
 from lib.server_config import Source
-from lib.sync_store import Memory
 from steps import cloud
 from steps.context import Context
 from steps.restore import restore
@@ -57,12 +55,13 @@ def context(tmp_path: Path, screen: FakeScreen) -> Context:
 def test_the_disk_is_copied_and_the_sync_stopped_before_it_is_replaced(
     context: Context, screen: FakeScreen, aws: FakeDisks
 ) -> None:
-    store = store_of(context.files, "p1", APP)
-    store.remember(Memory(folder_id="1", files={".env": "2"}, stand_ins=[".env"]))
+    memory = context.files.shared_folder / "p1/app/last-sync.json"
+    memory.parent.mkdir(parents=True)
+    memory.write_text('{"folder_id": "1", "files": {".env": "2"}}')
     screen.answers = ["2", "dev1"]
     restore(context)
     assert aws.done == ["copy", "bootout", "start", "put back night-2", "back"]
-    assert store.recall() == Memory(stand_ins=[".env"])
+    assert '"files": {}' in memory.read_text()
 
 
 def test_only_the_exact_name_starts_it(
