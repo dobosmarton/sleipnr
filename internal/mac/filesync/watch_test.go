@@ -133,7 +133,7 @@ func TestAConfigThatIsJustBeingChangedStopsNothing(t *testing.T) {
 		source := p.source()
 		noError(t, os.WriteFile(filepath.Join(p.files.Folder, "dev1.json"), []byte("{"), 0o600))
 		go func() {
-			time.Sleep(2 * lookEvery)
+			time.Sleep(2*lookEvery + time.Second) // between two looks, or one could find half of it
 			p.mac.write(".env", "new")
 			p.configure(source)
 		}()
