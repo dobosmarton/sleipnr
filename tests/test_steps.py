@@ -12,7 +12,16 @@ from time import sleep
 from typing import get_args
 
 import pytest
-from fakes import DEV1, LINK, FakeAws, FakeScreen, config_with, device, tailnet_with
+from fakes import (
+    DEV1,
+    LINK,
+    FakeAws,
+    FakeScreen,
+    FakeTailscale,
+    config_with,
+    device,
+    tailnet_with,
+)
 from lib import common, facts, rex, servers, wake_service
 from lib.aws import Aws, AwsError
 from lib.common import InfraError
@@ -22,9 +31,7 @@ from lib.facts import Facts, FactsError
 from lib.mac_program import MacProgramError
 from lib.screen import StoppedError
 from lib.step import NotYetError, WaitingError
-from lib.tailscale_api import KeyRefusedError, ListedDevice, Response, TailnetApi
 from lib.wake_service import Missing
-from pydantic import SecretStr
 from steps import apps, cloud, mac, machine, network, waking
 from steps import context as context_module
 from steps.context import OLD_SIGN_IN, AsleepError, Context
@@ -36,6 +43,12 @@ def context(tmp_path: Path) -> Context:
     files.save_server(DEV1)
     files.save_tailnet(config_with(1))
     return Context(FakeScreen(), files)
+
+
+@pytest.fixture
+def tailscale(context: Context) -> FakeTailscale:
+    context.tailscale = FakeTailscale(context.files)
+    return context.tailscale
 
 
 @pytest.fixture
@@ -148,6 +161,7 @@ class TestServer:
         self,
         context: Context,
         screen: FakeScreen,
+        tailscale: FakeTailscale,
         use_aws: UseAws,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
@@ -161,15 +175,13 @@ class TestServer:
             machine.create_server(context)
         assert "dev1 costs a lot." in screen.shown
         assert "deploy" not in aws.asked
+        assert tailscale.asked == []
         screen.says_yes = True
-        trusted: list[list[str]] = []
-        monkeypatch.setattr(
-            machine, "trust_only", lambda _context, projects: trusted.append(projects)
-        )
         machine.create_server(context)
         assert "deploy" in aws.asked
-        assert trusted == [[]]
+        assert tailscale.asked == [{"do": "trust", "projects": []}]
 
+    @pytest.mark.usefixtures("tailscale")
     def test_the_newest_image_is_looked_up_once_and_kept(
         self, context: Context, use_aws: UseAws, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -240,29 +252,50 @@ class TestJoining:
         assert machine.check_projects(context) == "p1"
 
     def test_connecting_saves_the_address_and_updates_the_rules(
-        self, context: Context, monkeypatch: pytest.MonkeyPatch
+        self,
+        context: Context,
+        tailscale: FakeTailscale,
+        monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        applied: list[object] = []
-
-        class FakeApi:
-            def devices(self) -> list[ListedDevice]:
-                return []
-
-        class FakePlan:
-            changes = ("+ p1",)
-
-        def connect(_server: object, project: str, _approve: object) -> object:
+        def connect(
+            _server: object, project: str, approve: Callable[[], None]
+        ) -> Device:
+            approve()
             return device(f"dev1-{project}", [])
 
-        monkeypatch.setattr(Context, "api", lambda _self: FakeApi())
+        tailscale.answers = {"expect_project": [], "approve_newcomer": True}
         monkeypatch.setattr(servers, "connect_project", connect)
-        monkeypatch.setattr(machine, "make_plan", lambda *_arguments: FakePlan())
-        monkeypatch.setattr(
-            machine, "apply_plan", lambda _api, plan: applied.append(plan)
-        )
         machine.connect_projects(context)
         assert context.files.tailnet().projects["p1"] == "100.64.0.9"
-        assert len(applied) == 1
+        assert tailscale.asked == [
+            {"do": "expect project", "device": "dev1-p1"},
+            {"do": "approve newcomer"},
+            {"do": "update"},
+        ]
+
+    @pytest.mark.parametrize("yours", [True, False])
+    def test_an_earlier_sign_in_needs_your_yes(
+        self,
+        context: Context,
+        screen: FakeScreen,
+        tailscale: FakeTailscale,
+        use_aws: UseAws,
+        monkeypatch: pytest.MonkeyPatch,
+        yours: bool,
+    ) -> None:
+        use_aws(FakeAws())
+        use_tailnet(monkeypatch, tailnet_with(device("dev1", ["tag:server"])))
+        joined: list[bool] = []
+        monkeypatch.setattr(servers, "join", lambda *_all: joined.append(True))
+        since = "2 January, 09:05 UTC"
+        tailscale.answers = {
+            "expect_server": [{"id": "old", "name": "dev1", "since": since}]
+        }
+        screen.says_yes = yours
+        machine.join(context)
+        assert f"since {since}. Did you sign it in?" in screen.questions[0]
+        assert ("approve earlier" in tailscale.did) is yours
+        assert joined == ([] if yours else [True])
 
 
 class TestNetwork:
@@ -276,31 +309,65 @@ class TestNetwork:
         with pytest.raises(NotYetError, match="isn't connected"):
             network.check_devices(context)
 
-    def test_a_key_that_lacks_a_right_must_be_replaced(
-        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        ("key", "reason"),
+        [
+            ({"state": "missing", "lacks": []}, "no key"),
+            ({"state": "refused", "lacks": []}, "no longer accepts"),
+            ({"state": "works", "lacks": ["dns", "devices:core"]}, "dns, devices:core"),
+        ],
+    )
+    def test_a_key_that_does_not_do_must_be_replaced(
+        self, context: Context, tailscale: FakeTailscale, key: object, reason: str
     ) -> None:
-        rights = frozenset({"policy_file", "devices:core:read"})
-
-        def connect(_self: object) -> TailnetApi:
-            return TailnetApi(lambda _request: Response(200, ""), SecretStr(""), rights)
-
-        monkeypatch.setattr(network, "read_item", lambda _service: "there")
-        monkeypatch.setattr(Context, "api", connect)
-        with pytest.raises(NotYetError, match="dns, devices:core"):
+        tailscale.answers = {"look_at_key": key}
+        with pytest.raises(NotYetError, match=reason):
             network.check_key(context)
         with pytest.raises(WaitingError, match="after the Tailscale key"):
             network.check_rules(context)
 
-    def test_a_key_that_was_deleted_at_tailscale_is_asked_for_again(
-        self, context: Context, monkeypatch: pytest.MonkeyPatch
+    def test_a_keychain_that_does_not_open_is_not_a_missing_key(
+        self, context: Context, tailscale: FakeTailscale
     ) -> None:
-        def refused(_self: object) -> TailnetApi:
-            raise KeyRefusedError("no longer accepted")
-
-        monkeypatch.setattr(network, "read_item", lambda _service: "there")
-        monkeypatch.setattr(Context, "api", refused)
-        with pytest.raises(NotYetError, match="no longer accepts"):
+        """Setup would make another key if this was a NotYetError."""
+        tailscale.answers = {"look_at_key": InfraError("the Keychain did not open")}
+        with pytest.raises(MacProgramError, match="did not open"):
             network.check_key(context)
+
+    def test_the_rules_are_replaced_only_after_you_saw_the_changes(
+        self, context: Context, screen: FakeScreen, tailscale: FakeTailscale
+    ) -> None:
+        tailscale.answers = {"plan": ["- old", "+ new"], "names_are_on": False}
+        screen.says_yes = False
+        with pytest.raises(StoppedError):
+            network.apply_rules(context)
+        assert (screen.shown, tailscale.did) == (["- old\n+ new"], ["plan"])
+        screen.says_yes = True
+        network.apply_rules(context)
+        assert tailscale.did[1:] == ["plan", "apply", "names are on", "turn on names"]
+
+    @pytest.mark.parametrize(
+        ("names", "changes", "reason"),
+        [(False, [], "MagicDNS"), (True, ["+ new"], "other rules")],
+    )
+    def test_rules_and_names_must_both_be_there(
+        self,
+        context: Context,
+        tailscale: FakeTailscale,
+        names: bool,
+        changes: list[str],
+        reason: str,
+    ) -> None:
+        works = {"state": "works", "lacks": []}
+        tailscale.answers = {
+            "look_at_key": works,
+            "names_are_on": names,
+            "plan": changes,
+        }
+        with pytest.raises(NotYetError, match=reason):
+            network.check_rules(context)
+        tailscale.answers |= {"names_are_on": True, "plan": []}
+        assert "only your Mac" in network.check_rules(context)
 
 
 class TestClaude:

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 
 from lib.common import INFRA, read_config, write_private
 from lib.server_config import Server
-from lib.tailnet_rules import Config
+from lib.tailnet_config import Config
 
 PRIVATE: Final = INFRA.parent / "private"
 TAILNET_ENDING: Final = ".tailnet.json"

@@ -17,6 +17,7 @@ HARMLESS = {
     ("files", "compare"),
     ("files", "start-over"),
     ("files", "allow-full-keys"),
+    ("tailnet", "show"),
 }
 REFUSE = '#!/bin/bash\necho "a test asked the real $0: $*" >&2\nexit 1\n'
 
@@ -57,15 +58,25 @@ def this_mac_stays(monkeypatch: pytest.MonkeyPatch) -> None:
 
     It reads the config first, so a test without one can still see whether it knows a command.
     """
-    run = mac_program.run
+    run, start = mac_program.run, mac_program.start
 
-    def only_sync(*words: str) -> subprocess.CompletedProcess[str]:
-        has_config = any(Path(word).is_file() for word in words)
+    def refuse_others(words: tuple[str, ...]) -> None:
+        # The config of a tailnet counts too, which has the same name with another ending.
+        places = [Path(word) for word in words if word.endswith(".json")]
+        has_config = any([*place.parent.glob(f"{place.stem}.*")] for place in places)
         if has_config and words[:2] not in HARMLESS:
             raise ConfigError(f"a test asked for {' '.join(words[:2])} on this Mac")
+
+    def only_harmless(*words: str) -> subprocess.CompletedProcess[str]:
+        refuse_others(words)
         return run(*words)
 
-    monkeypatch.setattr(mac_program, "run", only_sync)
+    def start_harmless(*words: str) -> subprocess.Popen[str]:
+        refuse_others(words)
+        return start(*words)
+
+    monkeypatch.setattr(mac_program, "run", only_harmless)
+    monkeypatch.setattr(mac_program, "start", start_harmless)
 
 
 @pytest.fixture

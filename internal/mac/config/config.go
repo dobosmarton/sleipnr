@@ -1,7 +1,7 @@
-// Package config reads the file about one client's server, in the folder that Git ignores.
+// Package config reads the files about one client's server, in the folder that Git ignores.
 //
-// The wizard writes it, and still has the whole of it in infra/lib/server_config.py. Here is only
-// what the program on the Mac needs.
+// The wizard writes them, and still has the whole of them in infra/lib/server_config.py and
+// infra/lib/tailnet_config.py. Here is only what the program on the Mac needs.
 package config
 
 import (
@@ -61,21 +61,22 @@ var (
 func (f Files) Path() string { return filepath.Join(f.Folder, f.Name+".json") }
 
 // Server reads the config again each time, because you can change it while a program runs.
-func (f Files) Server() (Server, error) {
-	path := f.Path()
+func (f Files) Server() (Server, error) { return readValid[Server](f.Path()) }
+
+func readValid[T interface{ check() error }](path string) (found T, err error) {
 	text, err := os.ReadFile(path)
 	if err != nil {
-		return Server{}, err
+		return found, err
 	}
-	var server Server
 	// A misspelled name of a key would otherwise mean that something isn't shared, or is.
-	if err := json.Unmarshal(text, &server, json.RejectUnknownMembers(true)); err != nil {
-		return Server{}, fmt.Errorf("%s is not valid: %w", path, err)
+	err = json.Unmarshal(text, &found, json.RejectUnknownMembers(true))
+	if err == nil {
+		err = found.check()
 	}
-	if err := server.check(); err != nil {
-		return Server{}, fmt.Errorf("%s is not valid: %w", path, err)
+	if err != nil {
+		return *new(T), fmt.Errorf("%s is not valid: %w", path, err)
 	}
-	return server, nil
+	return found, nil
 }
 
 // Stack is what the server itself is called in AWS.

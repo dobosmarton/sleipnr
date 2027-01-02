@@ -42,6 +42,8 @@ func TestWrongWordsShowHowItIsUsed(t *testing.T) {
 		{"wake", "now"},
 		{"wake", "sometimes", "a.json"},
 		{"wake", "now", "a.json", "more"},
+		{"tailnet", "show"},
+		{"tailnet", "sometimes", "a.json"},
 	} {
 		var says, problems strings.Builder
 		if code := run(t.Context(), arguments, &says, &problems); code != wrongUse || !strings.Contains(problems.String(), "Ctrl-C") {
@@ -137,6 +139,9 @@ func TestWhatChangesThisMacNeedsAConfig(t *testing.T) {
 	commands := [][]string{{"files", "start", config, "p1"}, {"files", "stop", config, "p1"}, {"files", "background", config, "p1"}}
 	for command := range wakeCommands {
 		commands = append(commands, []string{"wake", command, config})
+	}
+	for _, command := range []string{"show", "plan", "apply"} {
+		commands = append(commands, []string{"tailnet", command, config})
 	}
 	for _, words := range commands {
 		var says, problems strings.Builder

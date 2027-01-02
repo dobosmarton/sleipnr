@@ -1,14 +1,13 @@
 """What all steps need: the screen, the config files, and the ways to reach the outside."""
 
 import subprocess
-import time
 from collections.abc import Callable, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
 from threading import Lock
 from typing import Final
 
-from lib import facts, tailscale_api
+from lib import facts
 from lib.aws import Aws, AwsError
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
@@ -17,11 +16,9 @@ from lib.facts import Facts
 from lib.screen import Screen
 from lib.server_config import Server
 from lib.step import WaitingError
-from lib.tailnet_rules import Config
-from lib.tailscale_api import TailnetApi
+from lib.tailnet_config import Config
+from lib.tailscale import Tailscale
 
-# Tailscale's token lasts an hour. A new one needs the key, and macOS asks you again.
-TOKEN_SECONDS: Final = 50 * 60
 # AWS says this when CloudFormation gets a sign-in that is too old, although it still
 # works for everything else. It can be the answer to a command, or only a stack's event.
 OLD_SIGN_IN: Final = "security token included in the request is invalid"
@@ -37,12 +34,13 @@ class Context:
     files: ConfigFiles
     # What happens when Tailscale asks you to confirm your sign-in. Only setup asks you.
     confirm: Callable[[str], None] = facts.open_no_page
-    _api: TailnetApi | None = field(default=None, repr=False)
-    _api_ends: float = 0
-    # Checks run at the same time, and macOS should ask for the key only once.
-    _one_at_a_time: Lock = field(default_factory=Lock, repr=False)
+    # One for the whole run, because macOS asks you for the key each time it starts.
+    tailscale: Tailscale = field(init=False)
     _is_renewed: bool = False
     _renewing: Lock = field(default_factory=Lock, repr=False)
+
+    def __post_init__(self) -> None:
+        self.tailscale = Tailscale(self.files)
 
     def server(self) -> Server:
         if not self.files.server_path.exists():
@@ -60,16 +58,6 @@ class Context:
             return read_tailnet()
         except DeviceError as error:
             raise WaitingError("This comes after your devices.") from error
-
-    def api(self) -> TailnetApi:
-        with self._one_at_a_time:
-            if self._api is None or time.monotonic() > self._api_ends:
-                self._api = tailscale_api.connect(self.tailnet().keychain)
-                self._api_ends = time.monotonic() + TOKEN_SECONDS
-            return self._api
-
-    def forget_key(self) -> None:
-        self._api = None
 
     def aws(self) -> Aws:
         """The limited sign-in, for the server."""

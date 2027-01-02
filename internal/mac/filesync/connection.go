@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dobosmarton/sleipnr/internal/mac/config"
 	"github.com/dobosmarton/sleipnr/internal/mac/tailnet"
 	"github.com/dobosmarton/sleipnr/internal/sharing"
 	"github.com/dobosmarton/sleipnr/internal/wire"
@@ -56,7 +57,7 @@ func Connect(ctx context.Context, device tailnet.Device, project string, do func
 	}
 	ctx, hangUp := context.WithCancel(ctx)
 	defer hangUp()
-	ssh := device.SSH(ctx, knownHosts, project+"-files", "files")
+	ssh := device.SSH(ctx, knownHosts, config.FileAccount(project), "files")
 	requests, err := ssh.StdinPipe()
 	if err != nil {
 		return err

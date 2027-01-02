@@ -22,7 +22,6 @@ from lib.shared_list import shared_list
 from lib.step import NotYetError, Step, below_each_other
 
 from steps.context import Context
-from steps.network import trust_only
 
 SETTLES_WITHIN_MINUTES: Final = 5
 
@@ -85,12 +84,12 @@ def share_files(context: Context) -> None:
     for project in projects_without_files(server):
         stop_background(context.files, project)
     tested = context.tailnet().tested_file_accounts
-    trust_only(context, [one for one in tested if one in server.sharing_projects])
+    context.tailscale.trust([one for one in tested if one in server.sharing_projects])
     if not server.sharing_projects:
         return
     if not facts.ssh_is_limited:
         # Tests from before say nothing about a server that isn't limited now.
-        trust_only(context, [])
+        context.tailscale.trust([])
         with working("Restarting Tailscale on the server"):
             servers.restart_tailscale(server)
     for project in server.sharing_projects:
@@ -116,7 +115,7 @@ def test_file_account(context: Context, project: str) -> None:
             f"{project}'s file account does not refuse this: {', '.join(misuse)}. So "
             "this Mac didn't get the access, and its files aren't synced."
         )
-    trust_only(context, [*context.tailnet().tested_file_accounts, project])
+    context.tailscale.trust([*context.tailnet().tested_file_accounts, project])
     context.screen.done("It refuses commands, terminals, tunnels and all other files")
 
 

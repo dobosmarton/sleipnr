@@ -5,14 +5,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from fakes import CLIENT, DEV1, FakeDisks, FakeScreen, config_with
+from fakes import CLIENT, DEV1, FakeDisks, FakeScreen, FakeTailscale, config_with
 from lib import file_sync, rex, servers, wake_service
 from lib.common import InfraError
 from lib.config_files import ConfigFiles
 from lib.devices import DeviceError
 from lib.disk_copies import DiskCopy
-from lib.keychain import KeychainError
-from lib.tailscale_api import KeyRefusedError, NotAllowedError
+from lib.mac_program import MacProgramError
+from lib.tailscale import NotAllowedError
 from steps import cloud, removal
 from steps.context import Context
 from steps.removal import Item
@@ -50,9 +50,17 @@ def removed(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
 
 @pytest.fixture(autouse=True)
-def signed_in_without_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+def signed_in(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(cloud, "is_signed_in", lambda _aws: True)
-    monkeypatch.setattr(removal, "read_item", lambda _service: None)
+
+
+@pytest.fixture(autouse=True)
+def tailscale(context: Context) -> FakeTailscale:
+    """Without a key yet."""
+    context.tailscale = FakeTailscale(
+        context.files, has_key=False, look_at_key={"state": "missing", "lacks": []}
+    )
+    return context.tailscale
 
 
 @pytest.fixture(autouse=True)
@@ -101,14 +109,13 @@ def test_what_the_key_may_not_remove_is_said_and_the_rest_goes_on(
 
 
 def test_the_key_is_asked_for_before_anything_is_deleted(
-    context: Context, screen: FakeScreen, monkeypatch: pytest.MonkeyPatch
+    context: Context,
+    screen: FakeScreen,
+    tailscale: FakeTailscale,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def refused(_self: Context) -> object:
-        raise KeychainError("not allowed")
-
     deleted: list[object] = []
-    monkeypatch.setattr(Context, "api", refused)
-    monkeypatch.setattr(removal, "read_item", lambda _service: "there")
+    tailscale.answers = {"has_key": True, "look_at_key": InfraError("not allowed")}
     monkeypatch.setattr(removal, "has_stack", lambda *_arguments: True)
     monkeypatch.setattr(removal, "has_other_servers", lambda _context: False)
     monkeypatch.setattr(removal, "delete_stack", lambda *all_: deleted.append(all_))
@@ -118,21 +125,18 @@ def test_the_key_is_asked_for_before_anything_is_deleted(
     monkeypatch.setattr(wake_service, "remains", lambda _files: True)
     monkeypatch.setattr(wake_service, "remove", deleted.append)
     screen.answers = ["dev1"]
-    with pytest.raises(KeychainError):
+    with pytest.raises(MacProgramError, match="not allowed"):
         removal.remove_everything(context)
     assert deleted == []
     assert screen.questions == []
+    assert {*tailscale.did} <= {"has key", "look at key"}
 
 
-@pytest.mark.parametrize("in_keychain", [None, "deleted at Tailscale"])
+@pytest.mark.parametrize("state", ["missing", "refused"])
 def test_without_a_working_key_the_rest_can_still_be_removed(
-    context: Context, monkeypatch: pytest.MonkeyPatch, in_keychain: str | None
+    context: Context, tailscale: FakeTailscale, state: str
 ) -> None:
-    def refused(_self: Context) -> object:
-        raise KeyRefusedError("no longer accepted")
-
-    monkeypatch.setattr(Context, "api", refused)
-    monkeypatch.setattr(removal, "read_item", lambda _service: in_keychain)
+    tailscale.answers["look_at_key"] = {"state": state, "lacks": []}
     assert removal.devices_there(context) == []
     hint = removal.by_hand(context, None)
     assert "the devices dev1 and dev1-p1" in hint
@@ -147,6 +151,25 @@ def test_with_a_working_key_the_list_leaves_out_what_is_already_gone(
     assert "devices" not in hint
     assert "Claude" not in hint
     assert "If you set up dev1 again, leave the rest as it is" in hint
+
+
+def test_the_devices_go_then_the_rules_and_the_key_last(
+    context: Context, tailscale: FakeTailscale
+) -> None:
+    tailscale.answers = {
+        "has_key": True,
+        "look_at_key": {"state": "works", "lacks": []},
+        "find_devices": ["dev1"],
+    }
+    found = [item for item in removal.around_it(context) if item.is_there()]
+    tailscale.asked.clear()
+    for item in found[:-1]:
+        item.remove()
+    assert tailscale.asked == [
+        {"do": "remove devices", "names": ["dev1", "dev1-p1"]},
+        {"do": "close"},
+        {"do": "delete key"},
+    ]
 
 
 def test_the_keys_on_github_are_only_yours_to_delete(context: Context) -> None:

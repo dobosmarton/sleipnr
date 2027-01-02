@@ -43,7 +43,7 @@ flowchart LR
 | Part | What it does |
 |---|---|
 | [AWS](infra/aws/server.yaml) | One ARM server per client, in a network of its own that accepts no incoming traffic |
-| [Tailscale](infra/lib/tailnet_rules.py) | The private network. Its rules decide which device may reach what |
+| [Tailscale](internal/mac/tailnet/rules.go) | The private network. Its rules decide which device may reach what |
 | [Rex](https://www.superlogical.com/rex/docs/linux/installation) | Shows the agent's sessions on the Mac and the phone. Each project runs its own |
 | [Claude Code](https://code.claude.com/docs/en/setup) | The agent. Each project logs in with its own token |
 

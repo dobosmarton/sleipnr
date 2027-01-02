@@ -328,7 +328,8 @@ def connect(server: Server) -> None:
         device = connect_project(server, project)
         print(f'{device.name} is on the tailnet: "{project}": "{device.address}"')
     print(
-        "Put the addresses in your tailnet config, then run tailnet.py plan and apply."
+        "Put the addresses in your tailnet config. Then run plan and apply of "
+        "go run ./cmd/sleipnr tailnet."
     )
 
 

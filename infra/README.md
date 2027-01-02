@@ -235,7 +235,7 @@ The AWS account and the tailnet stay. The config files move to a backup folder i
 
 ## Single commands
 
-The wizard uses the same code as these commands. They are for daily changes, and for finding out why something doesn't work. Start each with `uv run infra/`, and give it a config file, as in `uv run infra/server.py plan private/dev1.json`. Those with `go run` or `build/` are complete as they are: start them in the root of this repository. `tailnet.py` takes `private/dev1.tailnet.json`.
+The wizard uses the same code as these commands. They are for daily changes, and for finding out why something doesn't work. Start each with `uv run infra/`, and give it a config file, as in `uv run infra/server.py plan private/dev1.json`. Those with `go run` or `build/` are complete as they are: start them in the root of this repository.
 
 | Command | What it does | Changes something? |
 |---|---|---|
@@ -258,11 +258,11 @@ The wizard uses the same code as these commands. They are for daily changes, and
 | `go run ./cmd/sleipnr wake unwatch` | Stops doing that | Yes, on the Mac |
 | `go run ./cmd/sleipnr wake phone` | Updates the list that the iPhone reads, and offers the shortcut if it is missing | Yes, in iCloud |
 | `go run ./cmd/sleipnr wake now` | Wakes the server | Yes, and AWS charges for the server |
-| `tailnet.py show` | Prints the network rules, without using the key | No |
-| `tailnet.py plan` | Compares the rules with Tailscale | No |
-| `tailnet.py apply` | Makes Tailscale match the rules | Yes |
+| `go run ./cmd/sleipnr tailnet show` | Prints the network rules, without using the key: `go run ./cmd/sleipnr tailnet show private/dev1.json` | No |
+| `go run ./cmd/sleipnr tailnet plan` | Compares the rules with Tailscale | No |
+| `go run ./cmd/sleipnr tailnet apply` | Makes Tailscale match the rules | Yes |
 
-Each can be run again at any time. For a new server without the wizard, run `server.py apply`, `join`, `setup` and `connect` in this order. Put the addresses that `connect` prints into `private/dev1.tailnet.json`, then run `tailnet.py apply` and `server.py check`.
+Each can be run again at any time. For a new server without the wizard, run `server.py apply`, `join`, `setup` and `connect` in this order. Put the addresses that `connect` prints into `private/dev1.tailnet.json`, then run `go run ./cmd/sleipnr tailnet apply private/dev1.json` and `server.py check`.
 
 `server.py apply` and the `wake` commands `plan`, `apply` and `renew` use your full sign-in or a role made from it, so run `aws login --profile MY_PROFILE` first if it has expired.
 
@@ -303,8 +303,8 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | Place | What is there |
 |---|---|
 | [`wizard.py`](wizard.py), [`steps/`](steps/) | The wizard, and its steps grouped by what they set up |
-| [`server.py`](server.py), [`tailnet.py`](tailnet.py) | The single commands |
-| [`sleipnr`](../cmd/sleipnr) | The program for the Mac, which will take over more of this folder. So far, it syncs shared files and wakes the server. The wizard builds it with Go in `build/` |
+| [`server.py`](server.py) | The single commands for the server |
+| [`sleipnr`](../cmd/sleipnr) | The program for the Mac, which will take over more of this folder. So far, it syncs shared files, wakes the server and sets the network rules. The wizard builds it with Go in `build/` |
 | [`lib/`](lib/) | What the wizard and the commands share, one job per file |
 | [`aws/server.yaml`](aws/server.yaml) | The network, firewall, server and disk, and the first-boot script |
 | [`aws/wake.yaml`](aws/wake.yaml), [`aws/wake_function.py`](aws/wake_function.py) | The function that wakes the server, and its address |
@@ -322,6 +322,7 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 | [`scripts/look_at_keys.sh`](scripts/look_at_keys.sh) | Runs on the server: tells the wizard whether these keys still work |
 | [`sleipnr-server`](../cmd/sleipnr-server) | Runs on the server: lets agents push to GitHub and open pull requests without having the key. [`rules.go`](../internal/gate/rules.go) says what they may do. The Mac builds it with Go |
 | [`internal/mac/wake`](../internal/mac/wake) | Wakes the server when Rex opens on the Mac, and prepares the iPhone to do the same. It is a part of the program for the Mac |
+| [`internal/mac/tailnet`](../internal/mac/tailnet), [`internal/mac/tailscale`](../internal/mac/tailscale) | The [network rules](../internal/mac/tailnet/rules.go), and what compares them with Tailscale, approves devices and makes the key. They are a part of that program too |
 | [`internal/mac/filesync`](../internal/mac/filesync) | Keeps shared files the same on the Mac and on the server. It is a part of that program, and decides what may come back to the Mac |
 | [`internal/exchange`](../internal/exchange) | Runs on the server, in the project's account: reads and writes its shared files. It is a part of the same program, and so is `file-door`, the only thing a project's file account can do, which is to reach that exchange |
 | [`internal/setup`](../internal/setup) | Runs on the server: installs the software and prepares the accounts. It is a part of the same program, which the Mac sends there for each setup. [`files`](../internal/setup/files) has the settings that the server gets |
@@ -334,9 +335,9 @@ The wizard writes both. They hold real values, so they stay in `private/`. That 
 - **Copies stay closed.** The role that copies the disk can only do that, and delete old copies of this server. Neither of the two limited roles can read, share, delete or put back a copy: that takes your full sign-in.
 - **Waking can only start.** The wake function may start one server, and nothing else in AWS. Its address is public, so it refuses everyone who doesn't know the secret. AWS only has the secret's hash. The secret is in the Mac's Keychain, and in a list in your iCloud Drive that the shortcut reads. Someone who steals it can cost you server hours, but can't get into the server. AWS keeps a log of the starts for 30 days.
 - **Rules with tests.** The network rules carry their own tests. Tailscale runs them before it accepts a change, and refuses the change if one fails.
-- **No overwriting.** `tailnet.py apply` stops if someone changed the rules after it read them.
+- **No overwriting.** `tailnet apply` stops if someone changed the rules after it read them.
 - **Only expected devices.** The wizard approves a device only if it appeared after the step began and has the right name and owner or tag. Anything else stops it.
-- **A limited key.** The wizard's Tailscale key can change the rules and approve devices, but it can't invite people or create sign-in keys. It is in the Keychain, and macOS asks before each use.
+- **A limited key.** The wizard's Tailscale key can change the rules and approve devices, but it can't invite people or create sign-in keys. It is in the Keychain, and macOS asks once per run of the wizard, and again if that takes longer than 50 minutes.
 - **Your Claude token stays with you.** The wizard never sees it. You paste it into a program on the server.
 - **Your code comes without your keys.** A sign-in that is part of a Git address or of a repository's settings never leaves the Mac. Ignored files leave it only if you share them.
 - **Shared files stay between your Mac and the server.** No other company stores them. Each project has an account that can only exchange the files on its list, and only the admin's account can change that list. This Mac uses it without your confirmation, so the wizard first tests that it refuses commands, terminals, tunnels and copying other files. `check` tests it again.
@@ -359,7 +360,8 @@ Run `./sleipnr status` first. It shows which step isn't done, and why.
 | Message or problem | What to do |
 |---|---|
 | The Tailscale key was refused, or `may not do this` | Run `./sleipnr setup`. It makes a new key and deletes the old one |
-| `The Keychain gave no key` | You chose **Deny**, or the key is gone. Run `./sleipnr setup` |
+| `the Keychain did not open` | You chose **Deny**, or the Keychain is locked. Run the same command again and choose **Allow** |
+| `the Keychain has no key named` | The key is gone. Run `./sleipnr setup` |
 | `The rules changed since they were read` | Someone else edited them. Run it again, and read the changes before you say yes |
 | `is paused or offline. Run start first.` | Open Rex, or run `server.py start`. If AWS refuses, check the spend limit |
 | `The tailnet has a dev1 that is offline` | An old server with this name is still listed. If you removed that server, delete its device on the [Machines page](https://login.tailscale.com/admin/machines) |

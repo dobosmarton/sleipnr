@@ -1,6 +1,7 @@
 """Runs the program for this Mac, cmd/sleipnr. Its code is in internal/mac."""
 
 import subprocess
+from pathlib import Path
 from threading import Lock
 from typing import Final
 
@@ -25,11 +26,24 @@ class Answer[T](BaseModel):
     answer: T
 
 
-def run(*words: str) -> subprocess.CompletedProcess[str]:
+def newest() -> Path:
     with ONE_BUILD_AT_A_TIME:
-        program = MAC_PROGRAM.build(PROGRAMS)
+        return MAC_PROGRAM.build(PROGRAMS)
+
+
+def start(*words: str) -> subprocess.Popen[str]:
+    """For one that answers as long as the wizard runs. Ctrl-C reaches it too."""
+    return subprocess.Popen(
+        [newest(), *words],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+
+
+def run(*words: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [program, *words],
+        [newest(), *words],
         capture_output=True,
         text=True,
         errors="replace",

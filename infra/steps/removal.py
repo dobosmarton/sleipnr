@@ -11,16 +11,8 @@ from lib.aws import delete_stack, has_stack
 from lib.common import InfraError, parse
 from lib.devices import MACHINES
 from lib.disk_copies import DiskCopy
-from lib.keychain import delete_item, read_item
 from lib.screen import insist_on_name
-from lib.tailnet_rules import closed_policy
-from lib.tailscale_api import (
-    KeyRefusedError,
-    ListedDevice,
-    NotAllowedError,
-    apply_plan,
-    make_plan,
-)
+from lib.tailscale import NotAllowedError
 from pydantic import BaseModel, Field
 
 from steps.apps import address_of
@@ -66,28 +58,24 @@ def has_other_servers(context: Context) -> bool:
 
 
 def has_key(context: Context) -> bool:
-    files = context.files
-    return files.tailnet_path.exists() and bool(read_item(files.tailnet().keychain))
+    return context.files.tailnet_path.exists() and context.tailscale.has_key()
 
 
 def key_works(context: Context) -> bool:
     """Also asks for the key now: before anything is deleted, not halfway."""
-    try:
-        return has_key(context) and bool(context.api())
-    except KeyRefusedError:
+    if not context.files.tailnet_path.exists():
         return False
+    return context.tailscale.look_at_key().state == "works"
 
 
-def devices_there(context: Context) -> list[ListedDevice]:
+def devices_there(context: Context) -> list[str]:
     if not key_works(context):
         return []
-    names = device_names(context)
-    return [device for device in context.api().devices() if device.name in names]
+    return context.tailscale.find_devices(device_names(context))
 
 
 def remove_devices(context: Context) -> None:
-    for device in devices_there(context):
-        context.api().remove(device)
+    context.tailscale.remove_devices(device_names(context))
 
 
 def addresses_in_rex(context: Context) -> list[str]:
@@ -103,11 +91,6 @@ def addresses_in_rex(context: Context) -> list[str]:
 def forget_in_rex(context: Context) -> None:
     for address in addresses_in_rex(context):
         rex.forget_host(address)
-
-
-def close_network(context: Context) -> None:
-    api = context.api()
-    apply_plan(api, make_plan(api, closed_policy(context.files.tailnet())))
 
 
 def has_background_syncs(context: Context) -> bool:
@@ -222,12 +205,12 @@ def around_it(context: Context) -> list[Item]:
         Item(
             "the network rules: afterwards, nothing in the tailnet reaches anything",
             partial(key_works, context),
-            partial(close_network, context),
+            context.tailscale.close_network,
         ),
         Item(
             "the Tailscale key in the Keychain",
             partial(has_key, context),
-            lambda: delete_item(files.tailnet().keychain),
+            context.tailscale.delete_key,
         ),
         Item(
             "the config files, which move to a backup folder in private/",

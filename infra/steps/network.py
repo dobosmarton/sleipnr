@@ -6,19 +6,10 @@ from typing import Final
 
 from lib.common import InfraError, wait_for
 from lib.devices import SERVER_TAG, Device, DeviceError, Tailnet, read_tailnet
-from lib.keychain import KeychainError, read_item, save_guarded_item
-from lib.screen import Screen, insist
+from lib.screen import insist
 from lib.step import NotYetError, Step, WaitingError
-from lib.tailnet_rules import Config, build_policy
-from lib.tailscale_api import (
-    ApiError,
-    KeyRefusedError,
-    NewKey,
-    NotAllowedError,
-    apply_plan,
-    make_plan,
-)
-from lib.tailscale_key import LentAccess
+from lib.tailnet_config import Config
+from lib.tailscale import EndedError, NotAllowedError
 from pydantic import SecretStr
 
 from steps.context import Context
@@ -101,13 +92,17 @@ def save_devices(context: Context) -> None:
 
 
 def problem_with_key(context: Context) -> str | None:
-    if read_item(context.tailnet().keychain) is None:
-        return "The wizard has no key for your tailnet yet."
-    try:
-        missing = context.api().missing_rights()
-    except KeyRefusedError:
-        return "Tailscale no longer accepts the key."
-    return f"The key may not do this: {', '.join(missing)}." if missing else None
+    context.tailnet()
+    key = context.tailscale.look_at_key()
+    match key.state:
+        case "missing":
+            return "The wizard has no key for your tailnet yet."
+        case "refused":
+            return "Tailscale no longer accepts the key."
+        case "works" if key.lacks:
+            return f"The key may not do this: {', '.join(key.lacks)}."
+        case "works":
+            return None
 
 
 def check_key(context: Context) -> str:
@@ -130,58 +125,52 @@ def make_key(context: Context) -> None:
     token = screen.ask_secret(
         "Paste the access token and press Enter. Nothing appears while you paste"
     )
-    access = LentAccess(SecretStr(token))
+    context.tailscale.lend(SecretStr(token))
     try:
-        save_limited_key(context, access)
+        save_limited_key(context)
     except NotAllowedError as error:
         raise InfraError(
             "Your role in this tailnet may not make this key. An owner or admin can."
         ) from error
     finally:
-        if access.give_back():
-            screen.say("The access token no longer works.")
-        else:
-            screen.missing(f"Delete the access token yourself, on {KEYS}")
-    context.forget_key()
+        give_back(context)
 
 
-def save_limited_key(context: Context, access: LentAccess) -> None:
-    screen, config = context.screen, context.tailnet()
-    if not access.has_tag():
-        add_tag(context, access)
-    description = f"Sleipnr wizard for {context.server().name}"
-    key = access.create_key(description)
+def give_back(context: Context) -> None:
+    screen = context.screen
     try:
-        save_guarded_item(config.keychain, key.id, key.secret.get_secret_value())
-    except KeychainError:
-        access.delete_key(key)
-        raise
+        is_gone = context.tailscale.give_back()
+    except EndedError:
+        if context.tailscale.end():
+            return  # Ctrl-C reached it too, so it gave the token back and told you
+        is_gone = False
+    if is_gone:
+        screen.say("The access token no longer works.")
+    else:
+        screen.missing(f"Delete the access token yourself, on {KEYS}")
+
+
+def save_limited_key(context: Context) -> None:
+    screen, tailscale = context.screen, context.tailscale
+    if not tailscale.has_tag():
+        insist(
+            screen,
+            f"Your tailnet has no {SERVER_TAG} yet, and the key needs it. Add it? It "
+            "opens nothing. If your access rules have comments, those get lost.",
+        )
+        tailscale.add_tag()
+    made = tailscale.make_key()
     screen.say("The limited key is in the Keychain.")
-    delete_older_keys(screen, access, key, description)
+    if made.older == "deleted":
+        screen.say("The key from an earlier setup is deleted.")
+    elif made.older == "stay":
+        screen.missing(
+            f'Delete older keys "{made.description}" yourself, on {CREDENTIALS}'
+        )
     screen.your_turn(
         "macOS asks before each use of the key, also in a moment. Choose Allow, never "
         "Always Allow, or any program on this Mac could use the key."
     )
-
-
-def add_tag(context: Context, access: LentAccess) -> None:
-    insist(
-        context.screen,
-        f"Your tailnet has no {SERVER_TAG} yet, and the key needs it. Add it? It "
-        "opens nothing. If your access rules have comments, those get lost.",
-    )
-    access.add_tag(context.tailnet().login)
-
-
-def delete_older_keys(
-    screen: Screen, access: LentAccess, key: NewKey, description: str
-) -> None:
-    """Setup goes on without this: an older key only stays in your list."""
-    try:
-        if access.delete_older(key, description):
-            screen.say("The key from an earlier setup is deleted.")
-    except ApiError:
-        screen.missing(f'Delete older keys "{description}" yourself, on {CREDENTIALS}')
 
 
 # --- The rules ---
@@ -190,40 +179,26 @@ def delete_older_keys(
 def check_rules(context: Context) -> str:
     if problem_with_key(context):
         raise WaitingError("This comes after the Tailscale key.")
-    api = context.api()
-    if not api.names_are_on():
+    if not context.tailscale.names_are_on():
         raise NotYetError("MagicDNS or HTTPS certificates are still off.")
-    if make_plan(api, build_policy(context.tailnet())).changes:
+    if context.tailscale.plan():
         raise NotYetError("Tailscale has other rules than the code.")
     return "only your Mac and iPhone can start a connection"
 
 
 def apply_rules(context: Context) -> None:
-    screen, api = context.screen, context.api()
-    plan = make_plan(api, build_policy(context.tailnet()))
-    if plan.changes:
-        screen.say("\n".join(plan.changes))
+    screen, tailscale = context.screen, context.tailscale
+    changes = tailscale.plan()
+    if changes:
+        screen.say("\n".join(changes))
         insist(
             screen,
             "This replaces all access rules of the tailnet. What they don't list is "
             "blocked, also between your own devices. Apply them?",
         )
-        apply_plan(api, plan)
-    if not api.names_are_on():
-        api.turn_on_names()
-
-
-def trust_only(context: Context, projects: list[str]) -> None:
-    """Change the rules, so that only these file accounts need no confirmation."""
-    config = context.tailnet()
-    if projects == config.tested_file_accounts:
-        return
-    changed = config.model_copy(update={"tested_file_accounts": projects})
-    api = context.api()
-    plan = make_plan(api, build_policy(changed))
-    if plan.changes:
-        apply_plan(api, plan)
-    context.files.save_tailnet(changed)
+        tailscale.apply()
+    if not tailscale.names_are_on():
+        tailscale.turn_on_names()
 
 
 def steps(context: Context) -> list[Step]:

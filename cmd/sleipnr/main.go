@@ -1,5 +1,5 @@
 // Command sleipnr is everything of Sleipnr that runs on the Mac. So far, that is the sync of shared
-// files, and waking a server. The rest is still in infra/, and uses this.
+// files, waking a server, and what its tailnet allows. The rest is still in infra/, and uses this.
 package main
 
 import (
@@ -43,7 +43,14 @@ To set all of this up, run ./sleipnr setup. It uses these too, and ./sleipnr rem
   sleipnr wake missing-on-phone private/dev1.json   what iCloud still has to bring to the iPhone
   sleipnr wake missing-call     private/dev1.json   whether the iPhone called in the last 30 days
   sleipnr wake remains          private/dev1.json   whether there is anything to remove
-  sleipnr wake remove           private/dev1.json   take everything away that could wake the server`
+  sleipnr wake remove           private/dev1.json   take everything away that could wake the server
+
+Decide which device may reach what in the tailnet. macOS asks you for the key.
+
+  sleipnr tailnet show  private/dev1.json   print the rules; no network, no key
+  sleipnr tailnet plan  private/dev1.json   compare with Tailscale; changes nothing
+  sleipnr tailnet apply private/dev1.json   make Tailscale match
+  sleipnr tailnet serve private/dev1.json   for the wizard, which asks it one thing after the other`
 
 const (
 	failed   = 1
@@ -80,6 +87,8 @@ func run(ctx context.Context, arguments []string, says, problems io.Writer) int 
 		err = files(ctx, arguments[1], arguments[2:], says, problems)
 	case arguments[0] == "wake":
 		err = wakeUp(ctx, arguments[1], arguments[2:], says)
+	case arguments[0] == "tailnet":
+		err = changeTailnet(ctx, arguments[1], arguments[2:], streams{os.Stdin, says, problems})
 	}
 	if err == nil {
 		return 0

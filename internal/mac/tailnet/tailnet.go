@@ -1,4 +1,5 @@
-// Package tailnet finds a server among the devices of the tailnet, and connects to it.
+// Package tailnet finds a server among the devices of the tailnet, and connects to it. It also has the
+// rules for which device may reach what.
 package tailnet
 
 import (
@@ -12,10 +13,10 @@ import (
 	"time"
 )
 
-const (
-	serverTag    = "tag:server"
-	answerWithin = 30 * time.Second
-)
+// ServerTag is what the access rules know a server by.
+const ServerTag = "tag:server"
+
+const answerWithin = 30 * time.Second
 
 // ErrNotAwake is for a server that this Mac can't reach now, and maybe later. It sleeps, or
 // Tailscale is off.
@@ -72,8 +73,8 @@ func serverIn(text []byte, name string) (Device, error) {
 // check is about the tag first, because the access rules apply to the tag.
 func (d Device) check(name string) error {
 	switch {
-	case !slices.Contains(d.Tags, serverTag):
-		return fmt.Errorf("%s does not have the tag %s, so do not use it", name, serverTag)
+	case !slices.Contains(d.Tags, ServerTag):
+		return fmt.Errorf("%s does not have the tag %s, so do not use it", name, ServerTag)
 	case !d.IsOnline || len(d.Addresses) == 0:
 		return fmt.Errorf("%s is paused or offline: %w", name, ErrNotAwake)
 	}

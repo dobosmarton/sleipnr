@@ -85,3 +85,46 @@ func TestANameCanNotBecomeACommand(t *testing.T) {
 		}
 	}
 }
+
+func TestAGuardedItemIsReadByNobodyWithoutYou(t *testing.T) {
+	keychain, heard := fake(t, `echo '    "acct"<blob>="kNEW"'`)
+	if err := keychain.SaveGuarded(t.Context(), "item", "kNEW", secret); err != nil {
+		t.Fatal(err)
+	}
+	hidden := hex.EncodeToString([]byte(secret))
+	if input := heard("input"); input != `add-generic-password -U -s item -a kNEW -T "" -X `+hidden+"\n" {
+		t.Errorf("got %q", input)
+	}
+	// The older one goes first, because -U would keep who may read it. And nothing asks for the secret.
+	if words := heard("words"); words != "delete-generic-password -s item\n-i\nfind-generic-password -s item\n" {
+		t.Errorf("got %q", words)
+	}
+}
+
+func TestAGuardedItemThatWasNotSavedIsAProblem(t *testing.T) {
+	for _, script := range []string{`echo '"acct"<blob>="kOLD"'`, "echo", "exit 44", "exit 36"} {
+		keychain, _ := fake(t, script)
+		if err := keychain.SaveGuarded(t.Context(), "item", "kNEW", secret); err == nil || strings.Contains(err.Error(), secret) {
+			t.Errorf("%s: got %v", script, err)
+		}
+	}
+}
+
+func TestTheAccountOfAnItem(t *testing.T) {
+	for script, expected := range map[string]string{`echo '    "acct"<blob>="kOWN"'`: "kOWN", "exit 44": ""} {
+		keychain, heard := fake(t, script)
+		account, isThere, err := keychain.Account(t.Context(), "item")
+		if err != nil || account != expected || isThere != (expected != "") {
+			t.Errorf("%s: got %q, %v, %v", script, account, isThere, err)
+		}
+		if strings.Contains(heard("words"), "-w") {
+			t.Error("macOS would ask you for the secret")
+		}
+	}
+	for _, script := range []string{"echo", "exit 36", "exit 128"} {
+		keychain, _ := fake(t, script)
+		if _, _, err := keychain.Account(t.Context(), "item"); err == nil {
+			t.Errorf("%s: it looks as if there is no such item", script)
+		}
+	}
+}

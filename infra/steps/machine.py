@@ -1,23 +1,20 @@
 """Steps for the server itself, and for the projects on it."""
 
-from collections.abc import Callable
+from collections.abc import Sequence
 from functools import partial
 from typing import Final
 
 from lib import servers
-from lib.approval import Approver, Expected
 from lib.aws import NEVER_CREATED, Aws, describe, find_stack, matches_code
 from lib.common import parse, wait_for, wait_until
 from lib.devices import SERVER_TAG, find_project, find_server, read_tailnet
 from lib.prices import PRICE_LIST_REGION, describe_price
 from lib.screen import insist
 from lib.step import NotYetError, Step
-from lib.tailnet_rules import build_policy
-from lib.tailscale_api import ListedDevice, apply_plan, make_plan
+from lib.tailscale import WaitingDevice
 from pydantic import BaseModel, Field
 
 from steps.context import Context
-from steps.network import trust_only
 
 # The newest version with long-term support. A change here only affects new servers.
 UBUNTU: Final = (
@@ -83,7 +80,7 @@ def create_server(context: Context) -> None:
     price = describe_price(Aws(server.admin_profile, PRICE_LIST_REGION), server)
     screen.say(f"{server.name} costs {price}")
     insist(screen, f"Create {server.name}? AWS charges for it from now on.")
-    trust_only(context, [])  # what was tested on an older server says nothing here
+    context.tailscale.trust([])  # what was tested on an older server says nothing here
     servers.apply(aws, server)
 
 
@@ -106,14 +103,21 @@ def wake(context: Context) -> None:
 # --- Joining the tailnet ---
 
 
-def is_it_yours(context: Context) -> Callable[[ListedDevice], bool]:
-    def ask(device: ListedDevice) -> bool:
-        since = f" since {device.created:%d %B, %H:%M} UTC" if device.created else ""
-        return context.screen.confirm(
+def approve_earlier(context: Context, waiting: Sequence[WaitingDevice]) -> bool:
+    """A sign-in from an interrupted run. Only you can say that it was yours."""
+    for device in waiting:
+        since = f" since {device.since}" if device.since else ""
+        if context.screen.confirm(
             f"{device.name} has been waiting for approval{since}. Did you sign it in?"
-        )
+        ):
+            context.tailscale.approve_earlier(device)
+            return True
+    return False
 
-    return ask
+
+def approve_newcomer(context: Context, name: str) -> None:
+    wait_until("your click on Connect", context.tailscale.approve_newcomer)
+    context.screen.say(f"{name} is approved.")
 
 
 def check_joined(context: Context) -> str:
@@ -128,15 +132,13 @@ def check_joined(context: Context) -> str:
 
 def join(context: Context) -> None:
     server = context.server()
-    expected = Expected(server.name, tags=(SERVER_TAG,))
-    approver = Approver.before_sign_in(context.api(), expected)
-    if approver.approve_earlier(is_it_yours(context)):
+    if approve_earlier(context, context.tailscale.expect_server(server.name)):
         wait_for(
             f"{server.name} to join",
             lambda: find_server(read_tailnet(), server.name),
         )
         return
-    servers.join(context.aws(), server, approver.approve_newcomer)
+    servers.join(context.aws(), server, partial(approve_newcomer, context, server.name))
 
 
 # --- The software ---
@@ -179,17 +181,13 @@ def connect_projects(context: Context) -> None:
     for project in server.projects:
         config = context.tailnet()
         name = servers.project_device(server, project)
-        expected = Expected(name, owner=config.login)
-        approver = Approver.before_sign_in(context.api(), expected)
-        approver.approve_earlier(is_it_yours(context))
-        device = servers.connect_project(server, project, approver.approve_newcomer)
+        approve_earlier(context, context.tailscale.expect_project(name))
+        approve = partial(approve_newcomer, context, name)
+        device = servers.connect_project(server, project, approve)
         projects = {**config.projects, project: device.address}
         context.files.save_tailnet(config.model_copy(update={"projects": projects}))
     # You agreed to the rules before. This only adds the addresses of your projects.
-    api = context.api()
-    plan = make_plan(api, build_policy(context.tailnet()))
-    if plan.changes:
-        apply_plan(api, plan)
+    context.tailscale.update()
 
 
 def final_check(context: Context) -> None:

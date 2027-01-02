@@ -18,10 +18,12 @@ from urllib.parse import parse_qs
 import pytest
 from lib.aws import AwsError
 from lib.common import read_config
+from lib.config_files import ConfigFiles
 from lib.devices import Device, Tailnet
 from lib.key_check import EXPIRES
 from lib.server_config import GitHubAccount, Server
-from lib.tailnet_rules import Config
+from lib.tailnet_config import Config
+from lib.tailscale import EndedError, NotAllowedError, Tailscale
 
 INFRA = Path(__file__).parent.parent / "infra"
 EXAMPLE = INFRA / "server.example.json"
@@ -255,6 +257,31 @@ def config_with(count: int) -> Config:
         phone="100.64.0.2",
         projects={**projects, f"p{count + 1}": ""},
     )
+
+
+class FakeTailscale(Tailscale):
+    """Gives prepared answers in place of the program, and remembers what it was asked."""
+
+    def __init__(self, files: ConfigFiles, **answers: object) -> None:
+        super().__init__(files)
+        # By the command, with "_" for each space. An answer that is an error is a problem.
+        self.answers = answers
+        self.asked: list[dict[str, object]] = []
+
+    @property
+    def did(self) -> list[object]:
+        return [one["do"] for one in self.asked]
+
+    def _answer_to(self, question: str) -> str:
+        asked = json.loads(question)
+        self.asked.append(asked)
+        answer = self.answers.get(asked["do"].replace(" ", "_"))
+        if isinstance(answer, EndedError):
+            raise answer
+        if isinstance(answer, Exception):
+            lacks_right = isinstance(answer, NotAllowedError)
+            return json.dumps({"problem": str(answer), "lacks_right": lacks_right})
+        return json.dumps({"answer": answer, "lacks_right": False})
 
 
 @dataclass(slots=True)

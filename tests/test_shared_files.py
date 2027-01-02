@@ -15,9 +15,8 @@ from lib.screen import StoppedError
 from lib.server_config import Server, Source
 from lib.shared_list import shared_list
 from lib.step import NotYetError
-from lib.tailnet_rules import closed_policy
-from lib.tailscale_api import Plan
-from steps import network, shared_files
+from lib.tailscale import Tailscale
+from steps import shared_files
 from steps.context import Context
 from steps.shared_files import check_files, share_files
 
@@ -68,6 +67,13 @@ def did(state: dict[str, State], monkeypatch: pytest.MonkeyPatch) -> list[str]:
         did.append("stop")
         state[project] = "absent"
 
+    def trust_only(tailscale: Tailscale, projects: list[str]) -> None:
+        """As internal/mac/tailscale does it."""
+        config = tailscale.files.tailnet()
+        if projects != config.tested_file_accounts:
+            did.append("rule")
+            save_trusted(tailscale.files, projects)
+
     tailnet = tailnet_with(device("dev1", ["tag:server"]))
     monkeypatch.setattr(shared_files, "start_background", start)
     monkeypatch.setattr(shared_files, "stop_background", stop)
@@ -75,10 +81,7 @@ def did(state: dict[str, State], monkeypatch: pytest.MonkeyPatch) -> list[str]:
     monkeypatch.setattr(servers, "share", note("list", None))
     monkeypatch.setattr(servers, "restart_tailscale", note("restart", None))
     monkeypatch.setattr(shared_files, "possible_misuse", note("test", []))
-    monkeypatch.setattr(Context, "api", lambda _self: object())
-    plan = Plan(closed_policy(config_with(1)), ("ssh",), None)
-    monkeypatch.setattr(network, "make_plan", lambda *_all: plan)
-    monkeypatch.setattr(network, "apply_plan", note("rule", None))
+    monkeypatch.setattr(Tailscale, "trust", trust_only)
     monkeypatch.setattr(shared_files, "sync_now", note("sync", SAME))
     monkeypatch.setattr(shared_files, "compare_now", lambda *_all: SAME)
     return did
@@ -96,10 +99,9 @@ def use_facts(monkeypatch: pytest.MonkeyPatch, lines: set[str]) -> None:
     monkeypatch.setattr(Context, "facts", lambda _self: Facts(frozenset(lines)))
 
 
-def trust(context: Context) -> None:
-    config = context.tailnet()
-    changed = config.model_copy(update={"tested_file_accounts": ["p1"]})
-    context.files.save_tailnet(changed)
+def save_trusted(files: ConfigFiles, projects: list[str]) -> None:
+    changed = files.tailnet().model_copy(update={"tested_file_accounts": projects})
+    files.save_tailnet(changed)
 
 
 def test_on_a_new_server_the_rule_comes_only_after_the_test(
@@ -141,7 +143,7 @@ def test_an_account_that_can_do_more_gets_no_rule(
 def test_a_server_without_the_limits_is_tested_again(
     context: Context, did: list[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    trust(context)
+    save_trusted(context.files, ["p1"])
     use_facts(monkeypatch, facts_of(SHARING) - {"tailscale limited"})
     share_files(context)
     assert did == ["rule", "restart", "test", "rule", "sync", "start"]
@@ -153,7 +155,7 @@ def test_after_you_share_nothing_the_program_goes_and_the_server_knows(
     state: dict[str, State],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    trust(context)
+    save_trusted(context.files, ["p1"])
     use_facts(monkeypatch, facts_of(SHARING))
     share_files(context)
     assert state == {"p1": "running"}
@@ -183,7 +185,7 @@ def test_it_syncs_until_both_sides_are_the_same(
     answers = [[Result(name="app", different=1, text="1 not yet")], SAME]
     monkeypatch.setattr(common, "LOOK_EVERY_SECONDS", 0)
     monkeypatch.setattr(shared_files, "sync_now", lambda *_all: answers.pop(0))
-    trust(context)
+    save_trusted(context.files, ["p1"])
     use_facts(monkeypatch, facts_of(SHARING))
     share_files(context)
     assert answers == []
@@ -193,7 +195,7 @@ def test_it_syncs_until_both_sides_are_the_same(
 def test_a_program_with_older_code_is_not_done(
     context: Context, state: dict[str, State], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    trust(context)
+    save_trusted(context.files, ["p1"])
     use_facts(monkeypatch, facts_of(SHARING))
     share_files(context)
     check_files(context)
@@ -208,7 +210,7 @@ def test_a_program_with_older_code_is_not_done(
 def test_files_that_differ_are_not_done(
     context: Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    trust(context)
+    save_trusted(context.files, ["p1"])
     use_facts(monkeypatch, facts_of(SHARING))
     share_files(context)
     differ = [Result(name="app", different=1, text="1 not yet")]
