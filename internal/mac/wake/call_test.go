@@ -60,23 +60,22 @@ func TestProblemsNameNeitherTheAddressNorTheSecret(t *testing.T) {
 		w.Header().Set("Content-Length", "100")
 		_, _ = io.WriteString(w, "dev1 is")
 	})
-	for address, expected := range map[string]string{
-		silent:                              "502 Bad Gateway",
-		brokenOff:                           "broke off",
-		"http://127.0.0.1:1/":               "cannot reach",
-		"http://made-up.invalid/the-secret": "cannot reach",
-		"http://made-up.invalid:port/":      "not valid",
-		"":                                  "cannot reach",
+	for _, test := range []struct{ address, host, expected string }{
+		{silent, "127.0.0.1", "502 Bad Gateway"},
+		{brokenOff, "127.0.0.1", "broke off"},
+		{"http://127.0.0.1:1/", "127.0.0.1", "cannot reach"},
+		// On Linux, this error also names the computer that looked for the address, such as 127.0.0.100.
+		{"http://made-up.invalid/the-secret", "made-up", "cannot reach"},
+		{"http://made-up.invalid:port/", "made-up", "not valid"},
+		{"", "http", "cannot reach"},
 	} {
-		said, err := call(t.Context(), access{"the-secret", address})
-		if err == nil || !strings.Contains(err.Error(), expected) {
-			t.Errorf("%s: got %q, %v", address, said, err)
+		said, err := call(t.Context(), access{"the-secret", test.address})
+		if err == nil || !strings.Contains(err.Error(), test.expected) {
+			t.Errorf("%s: got %q, %v", test.address, said, err)
 			continue
 		}
-		for _, hidden := range []string{"made-up", "127.0.0.1", "the-secret"} {
-			if strings.Contains(err.Error(), hidden) {
-				t.Errorf("everybody could read %v", err)
-			}
+		if strings.Contains(err.Error(), test.host) || strings.Contains(err.Error(), "the-secret") {
+			t.Errorf("everybody could read %v", err)
 		}
 	}
 }
